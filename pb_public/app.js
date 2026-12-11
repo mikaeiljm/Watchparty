@@ -15,6 +15,8 @@ const copyRoomLinkButton = document.querySelector('#copy-room-link');
 let hls;
 let activeMedia = null;
 let hlsFailureShown = false;
+let videoLoadSequence = 0;
+let qualityLoadSequence = 0;
 let currentOriginalUrl = '';
 let roomId = '';
 let roomTopic = '';
@@ -28,6 +30,9 @@ let hostHeartbeat;
 let hostCommandQueue = Promise.resolve();
 let serverClockOffset = 0;
 let latestRoomTimestamp = 0;
+let pendingRoomVideoLoadId = 0;
+let pendingRoomVideoUrl = '';
+let pendingRoomVideoState = null;
 let ignoredPlayEvents = 0;
 let ignoredPauseEvents = 0;
 let ignoredSeekEvents = 0;
@@ -107,8 +112,8 @@ function showFileQualities(qualities, selectedUrl) {
   qualityControl.hidden = false;
 }
 
-function playHls(url) {
-  activeMedia = { kind: 'hls' };
+function playHls(url, loadId) {
+  activeMedia = { kind: 'hls', url, loadId };
   if (video.canPlayType('application/vnd.apple.mpegurl')) {
     // Native HLS does not expose a portable quality switch API.
     video.src = url;
@@ -123,10 +128,10 @@ function playHls(url) {
   const instance = new Hls();
   hls = instance;
   instance.on(Hls.Events.MANIFEST_PARSED, () => {
-    if (hls === instance) showHlsLevels(instance.levels);
+    if (loadId === videoLoadSequence && hls === instance) showHlsLevels(instance.levels);
   });
   instance.on(Hls.Events.ERROR, (_event, data) => {
-    if (!data.fatal) return;
+    if (!data.fatal || loadId !== videoLoadSequence || hls !== instance) return;
     hlsFailureShown = true;
     const reason = data.reason || data.error?.message || data.details || 'No detailed HLS error was provided by the browser.';
     showStatus(`HLS playback failed (${data.type}, ${data.details || 'unknown detail'}): ${reason}. The stream was not proxied.`, true);
@@ -139,8 +144,8 @@ function playHls(url) {
   showStatus('Loading HLS stream…');
 }
 
-function playFile(url, extension, qualities = null, profile = null) {
-  activeMedia = { kind: 'file', extension, qualities };
+function playFile(url, extension, qualities = null, profile = null, loadId) {
+  activeMedia = { kind: 'file', extension, qualities, url, loadId };
   video.src = url;
   video.load();
   showFileQualities(qualities, url);
@@ -187,28 +192,37 @@ async function requestJson(path, options = {}) {
   return result;
 }
 
-async function loadVideoUrl(originalUrl) {
+async function loadVideoUrl(originalUrl, loadId = ++videoLoadSequence) {
+  qualityLoadSequence += 1;
+  const isCurrentLoad = () => loadId === videoLoadSequence;
   const source = directLinkFromInput(originalUrl);
   let stream;
 
   if (source.kind === 'aparat') {
     if (source.url.protocol !== 'https:') throw new Error('Aparat links must use HTTPS.');
-    showStatus('Fetching fresh video information from Aparat…');
-    stream = await requestJson(`/api/watchparty/aparat?url=${encodeURIComponent(source.url.href)}`);
+    if (isCurrentLoad()) showStatus('Fetching fresh video information from Aparat…');
+    try {
+      stream = await requestJson(`/api/watchparty/aparat?url=${encodeURIComponent(source.url.href)}`);
+    } catch (error) {
+      if (!isCurrentLoad()) return null;
+      throw error;
+    }
   } else {
     stream = { type: source.extension === 'm3u8' ? 'hls' : source.extension, url: source.url.href };
   }
 
+  if (!isCurrentLoad()) return null;
   clearPlayer();
   currentOriginalUrl = originalUrl;
   input.value = originalUrl;
   if (stream.type === 'hls') {
-    playHls(stream.url);
+    playHls(stream.url, loadId);
   } else if (stream.type === 'mp4' || stream.type === 'webm' || stream.type === 'mkv') {
-    playFile(stream.url, stream.type, stream.qualities, stream.profile);
+    playFile(stream.url, stream.type, stream.qualities, stream.profile, loadId);
   } else {
     throw new Error('The server returned an unknown stream type.');
   }
+  return loadId;
 }
 
 function waitForVideoMetadata(timeoutMs = 15000) {
@@ -282,20 +296,63 @@ async function fetchRoomState(id) {
   return { state, requestStarted, receivedAt: Date.now() };
 }
 
+function clearPendingRoomVideoLoad() {
+  pendingRoomVideoLoadId = 0;
+  pendingRoomVideoUrl = '';
+  pendingRoomVideoState = null;
+}
+
 async function applyRoomState(state, requestStarted, receivedAt) {
   if (!roomJoined || state.roomId !== roomId) return;
   if (state.stateTimestamp < latestRoomTimestamp) return;
+  if (pendingRoomVideoLoadId && pendingRoomVideoLoadId !== videoLoadSequence) {
+    clearPendingRoomVideoLoad();
+  }
   latestRoomTimestamp = state.stateTimestamp;
   observeServerClock(state, requestStarted, receivedAt);
 
-  if (state.originalVideoUrl && state.originalVideoUrl !== currentOriginalUrl) {
+  if (pendingRoomVideoLoadId === videoLoadSequence && state.originalVideoUrl === pendingRoomVideoUrl) {
+    pendingRoomVideoState = state;
+    return;
+  }
+
+  if (state.originalVideoUrl === currentOriginalUrl) {
+    if (pendingRoomVideoLoadId === videoLoadSequence && state.stateTimestamp >= pendingRoomVideoState.stateTimestamp) {
+      videoLoadSequence += 1;
+      clearPendingRoomVideoLoad();
+    }
+    applyRoomPlayback(state);
+    return;
+  }
+
+  if (!state.originalVideoUrl && pendingRoomVideoLoadId === videoLoadSequence) {
+    videoLoadSequence += 1;
+    clearPendingRoomVideoLoad();
+    return;
+  }
+
+  if (state.originalVideoUrl) {
+    let loadId;
     try {
-      await loadVideoUrl(state.originalVideoUrl);
+      const loadPromise = loadVideoUrl(state.originalVideoUrl);
+      loadId = videoLoadSequence;
+      pendingRoomVideoLoadId = loadId;
+      pendingRoomVideoUrl = state.originalVideoUrl;
+      pendingRoomVideoState = state;
+      const loadedId = await loadPromise;
+      if (loadedId !== loadId || loadId !== videoLoadSequence || pendingRoomVideoLoadId !== loadId) return;
       await waitForVideoMetadata();
     } catch (error) {
-      showRoomStatus(`Could not load the room video: ${error.message}`, true);
+      if (loadId === videoLoadSequence && pendingRoomVideoLoadId === loadId) {
+        clearPendingRoomVideoLoad();
+        showRoomStatus(`Could not load the room video: ${error.message}`, true);
+      }
       return;
     }
+    if (loadId !== videoLoadSequence || pendingRoomVideoLoadId !== loadId) return;
+    state = pendingRoomVideoState;
+    clearPendingRoomVideoLoad();
+    if (state.stateTimestamp !== latestRoomTimestamp || state.originalVideoUrl !== currentOriginalUrl) return;
   }
   applyRoomPlayback(state);
 }
@@ -496,17 +553,23 @@ async function prepareRoomLink(id) {
     return;
   }
 
+  let previewLoadId = videoLoadSequence;
   try {
     preloadedRoomState = received.state;
     if (preloadedRoomState.originalVideoUrl) {
-      await loadVideoUrl(preloadedRoomState.originalVideoUrl);
+      const loadPromise = loadVideoUrl(preloadedRoomState.originalVideoUrl);
+      previewLoadId = videoLoadSequence;
+      const loadedId = await loadPromise;
+      if (loadedId !== previewLoadId || previewLoadId !== videoLoadSequence) return;
       await waitForVideoMetadata();
+      if (previewLoadId !== videoLoadSequence) return;
     }
     showRoomStatus(`اتاق ${id} آماده است. برای ورود و فعال‌کردن پخش صدا، «ورود به اتاق» را بزنید.`);
   } catch (error) {
+    if (previewLoadId !== videoLoadSequence) return;
     showRoomStatus(`پیش‌نمایش ویدئو بارگذاری نشد (${error.message}). می‌توانید همچنان وارد اتاق شوید.`, true);
   } finally {
-    joinRoomButton.disabled = false;
+    if (previewLoadId === videoLoadSequence) joinRoomButton.disabled = false;
   }
 }
 
@@ -516,7 +579,7 @@ video.addEventListener('loadedmetadata', () => {
 });
 
 video.addEventListener('error', () => {
-  if (hlsFailureShown || !activeMedia) return;
+  if (hlsFailureShown || !activeMedia || activeMedia.loadId !== videoLoadSequence) return;
   if (activeMedia.extension === 'mkv') {
     showStatus(`پخش فایل MKV ناموفق بود. ممکن است مرورگر یا سیستم‌عامل از فرمت یا کُدک این فایل پشتیبانی نکند. خطای رسانه: ${describeMediaError()}`, true);
     return;
@@ -538,9 +601,12 @@ qualitySelector.addEventListener('change', () => {
   const wasPlaying = !video.paused && !video.ended;
   const extension = activeMedia.extension;
   const qualities = activeMedia.qualities;
+  const loadId = activeMedia.loadId;
+  const qualityId = ++qualityLoadSequence;
   if (!video.paused) ignoredPauseEvents += 1;
   hlsFailureShown = false;
   video.addEventListener('loadedmetadata', () => {
+    if (loadId !== videoLoadSequence || qualityId !== qualityLoadSequence) return;
     if (Number.isFinite(currentTime)) {
       ignoredSeekEvents += 1;
       video.currentTime = Math.min(currentTime, video.duration || currentTime);
@@ -552,15 +618,18 @@ qualitySelector.addEventListener('change', () => {
   }, { once: true });
   video.src = selected.url;
   video.load();
-  activeMedia = { kind: 'file', extension, qualities };
+  activeMedia = { kind: 'file', extension, qualities, url: selected.url, loadId };
 });
 
 form.addEventListener('submit', async (event) => {
   event.preventDefault();
   button.disabled = true;
   const originalUrl = input.value.trim();
+  const loadPromise = loadVideoUrl(originalUrl);
+  const loadId = videoLoadSequence;
   try {
-    await loadVideoUrl(originalUrl);
+    const loadedId = await loadPromise;
+    if (loadedId !== loadId || loadId !== videoLoadSequence) return;
     if (isRoomHost) {
       await sendRoomCommand('setVideo', {
         originalVideoUrl: originalUrl,
@@ -569,9 +638,9 @@ form.addEventListener('submit', async (event) => {
       });
     }
   } catch (error) {
-    showStatus(error.message || 'Unable to load this video.', true);
+    if (loadId === videoLoadSequence) showStatus(error.message || 'Unable to load this video.', true);
   } finally {
-    button.disabled = false;
+    if (loadId === videoLoadSequence) button.disabled = false;
   }
 });
 
