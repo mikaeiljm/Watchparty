@@ -7,8 +7,10 @@ const playerCard = document.querySelector('.player-card');
 const fullscreenButton = document.querySelector('#fullscreen-button');
 const status = document.querySelector('#status');
 let fullscreenControlsTimer;
-let fullscreenLayoutTimer;
 let fullscreenLayoutFrame = 0;
+let fullscreenLayoutStarted = 0;
+let fullscreenLayoutPrevious = '';
+let fullscreenLayoutStableFrames = 0;
 const roomIntro = document.querySelector('#room-intro');
 const lobbyControls = document.querySelector('#lobby-controls');
 const roomPlayerView = document.querySelector('#room-player-view');
@@ -959,6 +961,9 @@ window.addEventListener('orientationchange', () => {
 });
 window.visualViewport?.addEventListener('resize', scheduleFullscreenLayout);
 video.addEventListener('loadedmetadata', scheduleFullscreenLayout);
+const fullscreenResizeObserver = new ResizeObserver(() => scheduleFullscreenLayout());
+fullscreenResizeObserver.observe(playerCard);
+fullscreenResizeObserver.observe(videoStage);
 
 function updateFullscreenVideoFit() {
   if (document.fullscreenElement !== playerCard || !video.videoWidth || !video.videoHeight) return;
@@ -971,33 +976,31 @@ function updateFullscreenVideoFit() {
 
 function scheduleFullscreenLayout() {
   if (document.fullscreenElement !== playerCard) return;
-  clearTimeout(fullscreenLayoutTimer);
-  cancelAnimationFrame(fullscreenLayoutFrame);
-  // Android may emit fullscreen/orientation/viewport events before its final
-  // landscape dimensions are committed. Wait for a stable viewport, then fit.
-  let previous = '';
-  let stableFrames = 0;
-  const startedAt = performance.now();
-  const settle = () => {
-    if (document.fullscreenElement !== playerCard) return;
-    const viewport = window.visualViewport;
-    const current = [
-      Math.round(videoStage.clientWidth), Math.round(videoStage.clientHeight),
-      Math.round(viewport?.width || innerWidth), Math.round(viewport?.height || innerHeight),
-    ].join(':');
-    stableFrames = current === previous ? stableFrames + 1 : 0;
-    previous = current;
-    if (stableFrames >= 3 || performance.now() - startedAt > 1200) {
-      updateFullscreenVideoFit();
-      return;
-    }
-    fullscreenLayoutFrame = requestAnimationFrame(settle);
-  };
-  fullscreenLayoutTimer = setTimeout(() => {
-    stableFrames = 0;
-    previous = '';
-    fullscreenLayoutFrame = requestAnimationFrame(settle);
-  }, 80);
+  if (!fullscreenLayoutFrame) {
+    fullscreenLayoutStarted = performance.now();
+    fullscreenLayoutPrevious = '';
+    fullscreenLayoutStableFrames = 0;
+    fullscreenLayoutFrame = requestAnimationFrame(checkFullscreenLayoutStability);
+  }
+}
+
+function checkFullscreenLayoutStability() {
+  fullscreenLayoutFrame = 0;
+  if (document.fullscreenElement !== playerCard) return;
+  const fullscreenRect = playerCard.getBoundingClientRect();
+  const stageRect = videoStage.getBoundingClientRect();
+  const viewport = window.visualViewport;
+  const current = [
+    fullscreenRect.width, fullscreenRect.height, stageRect.width, stageRect.height,
+    viewport?.width || innerWidth, viewport?.height || innerHeight,
+  ].map(Math.round).join(':');
+  fullscreenLayoutStableFrames = current === fullscreenLayoutPrevious ? fullscreenLayoutStableFrames + 1 : 0;
+  fullscreenLayoutPrevious = current;
+  if (fullscreenLayoutStableFrames >= 3 || performance.now() - fullscreenLayoutStarted >= 2500) {
+    updateFullscreenVideoFit();
+    return;
+  }
+  fullscreenLayoutFrame = requestAnimationFrame(checkFullscreenLayoutStability);
 }
 
 fullscreenButton.addEventListener('click', async () => {
@@ -1017,8 +1020,8 @@ document.addEventListener('fullscreenchange', updateFullscreenButton);
 document.addEventListener('fullscreenchange', () => {
   if (document.fullscreenElement === playerCard) scheduleFullscreenLayout();
   else {
-    clearTimeout(fullscreenLayoutTimer);
     cancelAnimationFrame(fullscreenLayoutFrame);
+    fullscreenLayoutFrame = 0;
     video.style.removeProperty('width');
     video.style.removeProperty('height');
   }
