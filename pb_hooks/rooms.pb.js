@@ -26,6 +26,37 @@ routerAdd("POST", "/api/watchparty/rooms/create", (e) => {
   });
 });
 
+routerAdd("GET", "/api/watchparty/rooms", (e) => {
+  const query = e.request.url.query();
+  const requestedLimit = query.get("limit");
+  const requestedOffset = query.get("offset");
+  const limit = requestedLimit ? Number(requestedLimit) : 20;
+  const offset = requestedOffset ? Number(requestedOffset) : 0;
+
+  if (!Number.isInteger(limit) || limit < 1 || !Number.isInteger(offset) || offset < 0 || offset > 10000) {
+    return e.json(400, { error: "Limit must be a positive integer and offset must be an integer from 0 to 10000." });
+  }
+
+  const pageSize = Math.min(limit, 50);
+  const cutoff = Date.now() - 24 * 60 * 60 * 1000;
+  const records = e.app.findRecordsByFilter(
+    "watch_rooms",
+    "last_activity_at >= {:cutoff}",
+    "-last_activity_at",
+    pageSize + 1,
+    offset,
+    { cutoff: cutoff },
+  );
+  const hasMore = records.length > pageSize;
+  const rooms = records.slice(0, pageSize).map((room) => ({
+    roomId: room.id,
+    lastActivityAt: Number(room.get("last_activity_at")) || 0,
+    passwordProtected: false,
+  }));
+
+  return e.json(200, { rooms: rooms, limit: pageSize, offset: offset, hasMore: hasMore });
+});
+
 routerAdd("GET", "/api/watchparty/rooms/{roomId}", (e) => {
   let room;
   try {
