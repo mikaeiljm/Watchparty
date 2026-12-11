@@ -27,6 +27,14 @@
           <button id="join-room" type="button" hidden disabled>ورود به اتاق</button>
         </div>
         <p id="room-status" class="room-status" role="status" aria-live="polite">Create a room to invite others with a link.</p>
+        <div class="room-lobby">
+          <div class="room-lobby-heading">
+            <h3>Active rooms</h3>
+            <button id="refresh-rooms" type="button">Refresh</button>
+          </div>
+          <p id="room-list-status" class="room-list-status" role="status" aria-live="polite">Loading active rooms…</p>
+          <ul id="room-list" class="room-list" aria-label="Active rooms"></ul>
+        </div>
         <div id="room-share" class="room-share" hidden>
           <label for="room-link">Share this room link</label>
           <div class="room-link-row">

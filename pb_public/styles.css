@@ -34,6 +34,18 @@ h1 { margin: 12px 0 8px; font-size: clamp(32px, 6vw, 48px); letter-spacing: -.04
 .room-heading button { min-height: 42px; }
 .room-status { margin: 13px 0 0; color: #b7bdcd; font-size: 14px; line-height: 1.5; overflow-wrap: anywhere; }
 .room-status.error { color: #ffaaa9; }
+.room-lobby { margin-top: 18px; padding-top: 15px; border-top: 1px solid #34394a; }
+.room-lobby-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.room-lobby-heading h3 { margin: 0; font-size: 15px; }
+.room-lobby-heading button { min-height: 36px; padding: 0 14px; }
+.room-list-status { margin: 10px 0; color: #a4a9b8; font-size: 13px; }
+.room-list-status.error { color: #ffaaa9; }
+.room-list { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.room-item { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 12px; border: 1px solid #34394a; border-radius: 9px; background: #10131c; }
+.room-item-details { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; min-width: 0; color: #b7bdcd; font-size: 13px; }
+.room-item-details strong { color: #f3f5fa; font-size: 14px; }
+.room-lock { color: #e7cd8a; }
+.room-item button { min-height: 36px; padding: 0 14px; }
 .room-share { margin-top: 15px; }
 .room-share[hidden] { display: none; }
 .room-share label { display: block; margin-bottom: 8px; color: #dce0eb; font-size: 13px; font-weight: 650; }

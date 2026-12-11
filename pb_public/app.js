@@ -8,6 +8,9 @@ const qualitySelector = document.querySelector('#quality-selector');
 const createRoomButton = document.querySelector('#create-room');
 const joinRoomButton = document.querySelector('#join-room');
 const roomStatus = document.querySelector('#room-status');
+const roomListStatus = document.querySelector('#room-list-status');
+const roomList = document.querySelector('#room-list');
+const refreshRoomsButton = document.querySelector('#refresh-rooms');
 const roomShare = document.querySelector('#room-share');
 const roomLink = document.querySelector('#room-link');
 const copyRoomLinkButton = document.querySelector('#copy-room-link');
@@ -41,6 +44,8 @@ let ignoredPauseEvents = 0;
 let ignoredSeekEvents = 0;
 let preloadedRoomState;
 let latestRoomState = null;
+let roomListRequestInProgress = false;
+let roomListRefreshTimer;
 
 function updatePlayerPermissions() {
   const guestInRoom = roomJoined && !isRoomHost;
@@ -201,6 +206,63 @@ async function requestJson(path, options = {}) {
   }
   if (!response.ok) throw new Error(result.error || `The server returned HTTP ${response.status}.`);
   return result;
+}
+
+async function refreshRoomList() {
+  if (roomListRequestInProgress) return;
+  roomListRequestInProgress = true;
+  refreshRoomsButton.disabled = true;
+  roomListStatus.textContent = roomList.children.length ? 'Refreshing active rooms…' : 'Loading active rooms…';
+  roomListStatus.classList.remove('error');
+
+  try {
+    const result = await requestJson('/api/watchparty/rooms');
+    const rooms = Array.isArray(result.rooms) ? result.rooms : [];
+    roomList.replaceChildren();
+
+    if (rooms.length === 0) {
+      roomListStatus.textContent = 'No active rooms right now. Create a room and invite others.';
+      return;
+    }
+
+    rooms.forEach((room) => {
+      const item = document.createElement('li');
+      item.className = 'room-item';
+      const details = document.createElement('div');
+      details.className = 'room-item-details';
+      const title = document.createElement('strong');
+      const id = String(room.roomId || '');
+      title.textContent = id.length > 12 ? `${id.slice(0, 6)}…${id.slice(-4)}` : id;
+      const activity = document.createElement('span');
+      const activityDate = new Date(Number(room.lastActivityAt));
+      activity.textContent = Number.isFinite(activityDate.getTime())
+        ? `Last active ${activityDate.toLocaleString()}`
+        : 'Activity time unavailable';
+      details.append(title, activity);
+      if (room.passwordProtected === true) {
+        const lock = document.createElement('span');
+        lock.className = 'room-lock';
+        lock.textContent = '🔒 Password protected';
+        lock.setAttribute('aria-label', 'Password protected');
+        details.append(lock);
+      }
+
+      const join = document.createElement('button');
+      join.type = 'button';
+      join.textContent = 'Join';
+      join.addEventListener('click', () => enterRoom(id));
+      item.append(details, join);
+      roomList.append(item);
+    });
+    roomListStatus.textContent = `${rooms.length} active room${rooms.length === 1 ? '' : 's'}.`;
+  } catch (error) {
+    roomList.replaceChildren();
+    roomListStatus.textContent = `Could not load active rooms: ${error.message}`;
+    roomListStatus.classList.add('error');
+  } finally {
+    roomListRequestInProgress = false;
+    refreshRoomsButton.disabled = false;
+  }
 }
 
 async function loadVideoUrl(originalUrl, loadId = ++videoLoadSequence) {
@@ -544,6 +606,7 @@ async function createRoom() {
         playing: !video.paused && !video.ended,
       });
     }
+    refreshRoomList();
   } catch (error) {
     showRoomStatus(`Could not create a room: ${error.message}`, true);
   } finally {
@@ -659,6 +722,7 @@ form.addEventListener('submit', async (event) => {
 });
 
 createRoomButton.addEventListener('click', createRoom);
+refreshRoomsButton.addEventListener('click', refreshRoomList);
 joinRoomButton.addEventListener('click', () => {
   const id = pendingRoomId;
   // Start playback in the click gesture when the preview is already playing.
@@ -732,7 +796,11 @@ guestMute.addEventListener('click', () => {
 window.addEventListener('beforeunload', () => {
   if (roomEventSource) roomEventSource.close();
   clearInterval(hostHeartbeat);
+  clearInterval(roomListRefreshTimer);
 });
+
+refreshRoomList();
+roomListRefreshTimer = setInterval(refreshRoomList, 15000);
 
 const requestedRoomId = new URLSearchParams(window.location.search).get('room');
 if (requestedRoomId) {
