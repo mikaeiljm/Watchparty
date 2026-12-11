@@ -102,8 +102,8 @@ select { max-width: 180px; padding: 7px 30px 7px 10px; border: 1px solid #34394a
 video { display: block; width: 100%; aspect-ratio: 16 / 9; background: #050608; }
 .fullscreen-button { position: absolute; right: 12px; bottom: 12px; min-height: 36px; height: auto; padding: 7px 10px; }
 .player-card:fullscreen { position: fixed; inset: 0; width: auto; height: auto; min-width: 0; min-height: 0; max-width: none; max-height: none; margin: 0; overflow: hidden; border: 0; border-radius: 0; }
-.player-card:fullscreen .video-stage { position: absolute; inset: 0; display: grid; place-items: center; width: auto; height: auto; min-width: 0; min-height: 0; overflow: hidden; }
-.player-card:fullscreen video { width: 100%; height: 100%; max-width: 100%; max-height: 100%; aspect-ratio: auto; object-fit: contain; object-position: center; }
+.player-card:fullscreen .video-stage { position: absolute; inset: 0; display: grid; place-items: center; width: auto; height: auto; min-width: 0; min-height: 0; overflow: visible; }
+.player-card:fullscreen video { width: auto; height: auto; max-width: 100%; max-height: 100%; aspect-ratio: auto; object-fit: contain; object-position: center; }
 .fullscreen-controls { display: contents; }
 .player-card:fullscreen .fullscreen-controls { position: absolute; z-index: 2; top: max(8px, env(safe-area-inset-top)); left: max(8px, env(safe-area-inset-left)); display: flex; align-items: flex-start; gap: 8px; max-width: calc(100% - 16px - env(safe-area-inset-left) - env(safe-area-inset-right)); padding: 6px; border-radius: 10px; background: #090b10cc; transition: opacity .2s ease; }
 .player-card:fullscreen.controls-hidden .fullscreen-controls,
