@@ -69,7 +69,10 @@
             <label for="quality-selector">Quality</label>
             <select id="quality-selector" aria-label="Video quality"></select>
           </div>
-          <video id="video" controls playsinline preload="metadata"></video>
+          <div class="video-stage" id="video-stage">
+            <video id="video" controls playsinline preload="metadata"></video>
+            <button id="fullscreen-button" class="fullscreen-button" type="button" aria-label="Enter fullscreen">Fullscreen</button>
+          </div>
           <div id="guest-volume-controls" class="guest-volume-controls" hidden>
             <button id="guest-mute" type="button" aria-label="Mute video">Mute</button>
             <label for="guest-volume">Volume</label>

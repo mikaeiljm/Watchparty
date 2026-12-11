@@ -2,6 +2,8 @@ const form = document.querySelector('#video-form');
 const input = document.querySelector('#video-url');
 const button = document.querySelector('#play-button');
 const video = document.querySelector('#video');
+const videoStage = document.querySelector('#video-stage');
+const fullscreenButton = document.querySelector('#fullscreen-button');
 const status = document.querySelector('#status');
 const roomIntro = document.querySelector('#room-intro');
 const lobbyControls = document.querySelector('#lobby-controls');
@@ -400,9 +402,11 @@ function finishRoomExit(id, message) {
 async function leaveRoom() {
   if (!roomJoined) return;
   const leavingRoomId = roomId;
+  const hostLeaving = isRoomHost;
   clearInterval(roomPresenceHeartbeat);
   roomPresenceHeartbeat = undefined;
   let message = 'You left the room.';
+  if (hostLeaving && currentOriginalUrl) await sendRoomCommand('pause');
   try {
     await requestJson(`/api/watchparty/rooms/${encodeURIComponent(leavingRoomId)}/leave`, {
       method: 'POST',
@@ -910,6 +914,24 @@ form.addEventListener('submit', async (event) => {
 createRoomButton.addEventListener('click', createRoom);
 refreshRoomsButton.addEventListener('click', refreshRoomList);
 leaveRoomButton.addEventListener('click', leaveRoom);
+
+function updateFullscreenButton() {
+  const fullscreen = document.fullscreenElement === videoStage;
+  fullscreenButton.textContent = fullscreen ? 'Exit fullscreen' : 'Fullscreen';
+  fullscreenButton.setAttribute('aria-label', fullscreen ? 'Exit fullscreen' : 'Enter fullscreen');
+}
+
+fullscreenButton.addEventListener('click', async () => {
+  try {
+    if (document.fullscreenElement === videoStage) await document.exitFullscreen();
+    else if (videoStage.requestFullscreen) await videoStage.requestFullscreen();
+    else if (video.webkitEnterFullscreen) video.webkitEnterFullscreen();
+    else showRoomStatus('Fullscreen is not supported by this browser.');
+  } catch (error) {
+    showRoomStatus(`Could not change fullscreen mode: ${error.message}`, true);
+  }
+});
+document.addEventListener('fullscreenchange', updateFullscreenButton);
 deleteRoomButton.addEventListener('click', deleteRoom);
 joinRoomButton.addEventListener('click', () => {
   const id = pendingRoomId;
