@@ -11,34 +11,36 @@
   </head>
   <body>
     <main class="page">
-      <header class="intro">
+      <header id="room-intro" class="intro" hidden>
         <p class="eyebrow">WATCH PARTY · STEP 1</p>
         <h1>Play an Aparat video</h1>
         <p class="subtitle">Paste a public Aparat video link to load its stream directly in your browser.</p>
       </header>
 
       <section id="room-panel" class="room-card" aria-label="Watch party room">
-        <div class="room-heading">
-          <div>
-            <p class="eyebrow">WATCH TOGETHER</p>
-            <h2>Watch-party room</h2>
+        <div id="lobby-controls">
+          <div class="room-heading">
+            <div>
+              <p class="eyebrow">WATCH TOGETHER</p>
+              <h2>Watch-party room</h2>
+            </div>
+            <button id="create-room" type="button">Create room</button>
+            <button id="join-room" type="button" hidden disabled>ورود به اتاق</button>
           </div>
-          <button id="create-room" type="button">Create room</button>
-          <button id="join-room" type="button" hidden disabled>ورود به اتاق</button>
+          <div class="room-name-field">
+            <label for="room-name">Room name <span>(optional)</span></label>
+            <input id="room-name" type="text" maxlength="80" autocomplete="off" placeholder="Movie night">
+          </div>
+          <div class="room-lobby">
+            <div class="room-lobby-heading">
+              <h3>Active rooms</h3>
+              <button id="refresh-rooms" type="button">Refresh</button>
+            </div>
+            <p id="room-list-status" class="room-list-status" role="status" aria-live="polite">Loading active rooms…</p>
+            <ul id="room-list" class="room-list" aria-label="Active rooms"></ul>
+          </div>
         </div>
         <p id="room-status" class="room-status" role="status" aria-live="polite">Create a room to invite others with a link.</p>
-        <div class="room-name-field">
-          <label for="room-name">Room name <span>(optional)</span></label>
-          <input id="room-name" type="text" maxlength="80" autocomplete="off" placeholder="Movie night">
-        </div>
-        <div class="room-lobby">
-          <div class="room-lobby-heading">
-            <h3>Active rooms</h3>
-            <button id="refresh-rooms" type="button">Refresh</button>
-          </div>
-          <p id="room-list-status" class="room-list-status" role="status" aria-live="polite">Loading active rooms…</p>
-          <ul id="room-list" class="room-list" aria-label="Active rooms"></ul>
-        </div>
         <div id="room-share" class="room-share" hidden>
           <label for="room-link">Share this room link</label>
           <div class="room-link-row">
@@ -52,29 +54,31 @@
         </div>
       </section>
 
-      <form id="video-form" class="url-form">
-        <label for="video-url">Aparat video URL or direct media link</label>
-        <div class="url-row">
-          <input id="video-url" name="url" type="url" inputmode="url" autocomplete="url"
-            placeholder="https://www.aparat.com/v/psypuuy or https://example.com/video.m3u8" required>
-          <button id="play-button" type="submit">Load video</button>
-        </div>
-      </form>
+      <section id="room-player-view" hidden>
+        <form id="video-form" class="url-form">
+          <label for="video-url">Aparat video URL or direct media link</label>
+          <div class="url-row">
+            <input id="video-url" name="url" type="url" inputmode="url" autocomplete="url"
+              placeholder="https://www.aparat.com/v/psypuuy or https://example.com/video.m3u8" required>
+            <button id="play-button" type="submit">Load video</button>
+          </div>
+        </form>
 
-      <section class="player-card" aria-label="Video player">
-        <div id="quality-control" class="quality-control" hidden>
-          <label for="quality-selector">Quality</label>
-          <select id="quality-selector" aria-label="Video quality"></select>
-        </div>
-        <video id="video" controls playsinline preload="metadata"></video>
-        <div id="guest-volume-controls" class="guest-volume-controls" hidden>
-          <button id="guest-mute" type="button" aria-label="Mute video">Mute</button>
-          <label for="guest-volume">Volume</label>
-          <input id="guest-volume" type="range" min="0" max="1" step="0.01" value="1" aria-label="Volume">
-        </div>
-        <p id="status" class="status" role="status" aria-live="polite">Enter an Aparat URL to get started.</p>
+        <section class="player-card" aria-label="Video player">
+          <div id="quality-control" class="quality-control" hidden>
+            <label for="quality-selector">Quality</label>
+            <select id="quality-selector" aria-label="Video quality"></select>
+          </div>
+          <video id="video" controls playsinline preload="metadata"></video>
+          <div id="guest-volume-controls" class="guest-volume-controls" hidden>
+            <button id="guest-mute" type="button" aria-label="Mute video">Mute</button>
+            <label for="guest-volume">Volume</label>
+            <input id="guest-volume" type="range" min="0" max="1" step="0.01" value="1" aria-label="Volume">
+          </div>
+          <p id="status" class="status" role="status" aria-live="polite">Enter an Aparat URL to get started.</p>
+        </section>
+        <p class="note">The server requests video info only. Video playback is requested directly from Aparat in your browser.</p>
       </section>
-      <p class="note">The server requests video info only. Video playback is requested directly from Aparat in your browser.</p>
     </main>
   </body>
 </html>

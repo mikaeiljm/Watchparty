@@ -3,6 +3,9 @@ const input = document.querySelector('#video-url');
 const button = document.querySelector('#play-button');
 const video = document.querySelector('#video');
 const status = document.querySelector('#status');
+const roomIntro = document.querySelector('#room-intro');
+const lobbyControls = document.querySelector('#lobby-controls');
+const roomPlayerView = document.querySelector('#room-player-view');
 const qualityControl = document.querySelector('#quality-control');
 const qualitySelector = document.querySelector('#quality-selector');
 const createRoomButton = document.querySelector('#create-room');
@@ -53,12 +56,16 @@ let roomListRequestInProgress = false;
 let roomListRefreshTimer;
 
 function updatePlayerPermissions() {
-  const guestInRoom = roomJoined && !isRoomHost;
+  const inRoom = roomJoined && !roomEntryInProgress;
+  const guestInRoom = inRoom && !isRoomHost;
+  roomIntro.hidden = !inRoom;
+  lobbyControls.hidden = inRoom;
+  roomPlayerView.hidden = !inRoom;
   video.controls = !guestInRoom;
   guestVolumeControls.hidden = !guestInRoom;
-  form.hidden = guestInRoom || (roomJoined && !isRoomHost);
-  roomActions.hidden = !roomJoined;
-  deleteRoomButton.hidden = !roomJoined || !isRoomHost;
+  form.hidden = guestInRoom;
+  roomActions.hidden = !inRoom;
+  deleteRoomButton.hidden = !inRoom || !isRoomHost;
 }
 
 function showStatus(message, isError = false) {
@@ -349,6 +356,17 @@ function updateRoomUrl(id = '') {
 }
 
 function finishRoomExit(id, message) {
+  videoLoadSequence += 1;
+  qualityLoadSequence += 1;
+  clearPlayer();
+  currentOriginalUrl = '';
+  input.value = '';
+  preloadedRoomState = undefined;
+  pendingRoomVideoLoadId = 0;
+  pendingRoomVideoUrl = '';
+  pendingRoomVideoState = null;
+  showStatus('Enter an Aparat URL to get started.');
+
   clearInterval(hostHeartbeat);
   hostHeartbeat = undefined;
   clearInterval(roomPresenceHeartbeat);
@@ -720,6 +738,7 @@ async function enterRoom(id, token = '') {
     restoreRoomEntryUi(id, error.message, true);
   } finally {
     roomEntryInProgress = false;
+    updatePlayerPermissions();
   }
 }
 
