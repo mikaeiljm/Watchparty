@@ -3,6 +3,7 @@ const input = document.querySelector('#video-url');
 const button = document.querySelector('#play-button');
 const video = document.querySelector('#video');
 const videoStage = document.querySelector('#video-stage');
+const playerCard = document.querySelector('.player-card');
 const fullscreenButton = document.querySelector('#fullscreen-button');
 const status = document.querySelector('#status');
 const roomIntro = document.querySelector('#room-intro');
@@ -920,16 +921,16 @@ refreshRoomsButton.addEventListener('click', refreshRoomList);
 leaveRoomButton.addEventListener('click', leaveRoom);
 
 function updateFullscreenButton() {
-  const fullscreen = document.fullscreenElement === videoStage;
+  const fullscreen = document.fullscreenElement === playerCard;
   fullscreenButton.textContent = fullscreen ? 'Exit fullscreen' : 'Fullscreen';
   fullscreenButton.setAttribute('aria-label', fullscreen ? 'Exit fullscreen' : 'Enter fullscreen');
 }
 
 fullscreenButton.addEventListener('click', async () => {
   try {
-    if (document.fullscreenElement === videoStage) await document.exitFullscreen();
-    else if (videoStage.requestFullscreen) {
-      await videoStage.requestFullscreen();
+    if (document.fullscreenElement === playerCard) await document.exitFullscreen();
+    else if (playerCard.requestFullscreen) {
+      await playerCard.requestFullscreen();
       await lockLandscapeIfFullscreen();
     }
     else if (video.webkitEnterFullscreen) video.webkitEnterFullscreen();
@@ -940,7 +941,7 @@ fullscreenButton.addEventListener('click', async () => {
 });
 document.addEventListener('fullscreenchange', updateFullscreenButton);
 async function lockLandscapeIfFullscreen() {
-  if (document.fullscreenElement !== videoStage) return;
+  if (document.fullscreenElement !== playerCard) return;
   const orientation = screen.orientation;
   if (!orientation?.lock) {
     showRoomStatus('Fullscreen started. Automatic landscape rotation is not supported by this browser.');
@@ -953,7 +954,7 @@ async function lockLandscapeIfFullscreen() {
   }
 }
 document.addEventListener('fullscreenchange', () => {
-  if (document.fullscreenElement !== videoStage) screen.orientation?.unlock?.();
+  if (document.fullscreenElement !== playerCard) screen.orientation?.unlock?.();
 });
 deleteRoomButton.addEventListener('click', deleteRoom);
 joinRoomButton.addEventListener('click', () => {
