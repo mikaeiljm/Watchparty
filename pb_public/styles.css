@@ -55,6 +55,13 @@ h1 { margin: 12px 0 8px; font-size: clamp(32px, 6vw, 48px); letter-spacing: -.04
 .room-share label { display: block; margin-bottom: 8px; color: #dce0eb; font-size: 13px; font-weight: 650; }
 .room-link-row { display: flex; gap: 10px; }
 .room-link-row button { min-height: 44px; }
+.room-actions { display: flex; gap: 10px; margin-top: 14px; }
+.room-actions[hidden] { display: none; }
+.room-actions button { min-height: 40px; }
+.secondary-button { background: #34394a; color: #f3f5fa; }
+.secondary-button:hover { background: #454c62; }
+.danger-button { background: #a6444e; color: #fff; }
+.danger-button:hover { background: #c0525e; }
 
 .url-form { margin-bottom: 20px; }
 .url-form[hidden] { display: none; }

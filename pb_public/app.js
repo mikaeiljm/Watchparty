@@ -13,6 +13,9 @@ const roomListStatus = document.querySelector('#room-list-status');
 const roomList = document.querySelector('#room-list');
 const refreshRoomsButton = document.querySelector('#refresh-rooms');
 const roomShare = document.querySelector('#room-share');
+const roomActions = document.querySelector('#room-actions');
+const leaveRoomButton = document.querySelector('#leave-room');
+const deleteRoomButton = document.querySelector('#delete-room');
 const roomLink = document.querySelector('#room-link');
 const copyRoomLinkButton = document.querySelector('#copy-room-link');
 const guestVolumeControls = document.querySelector('#guest-volume-controls');
@@ -54,6 +57,8 @@ function updatePlayerPermissions() {
   video.controls = !guestInRoom;
   guestVolumeControls.hidden = !guestInRoom;
   form.hidden = guestInRoom || (roomJoined && !isRoomHost);
+  roomActions.hidden = !roomJoined;
+  deleteRoomButton.hidden = !roomJoined || !isRoomHost;
 }
 
 function showStatus(message, isError = false) {
@@ -315,6 +320,103 @@ function startRoomPresence() {
   roomPresenceHeartbeat = setInterval(sendRoomPresence, 10000);
 }
 
+function roomJoinedStorageKey(id) {
+  return `watch-party-joined:${id}`;
+}
+
+function setRoomJoinedMarker(id, joined) {
+  try {
+    if (joined) sessionStorage.setItem(roomJoinedStorageKey(id), '1');
+    else sessionStorage.removeItem(roomJoinedStorageKey(id));
+  } catch {
+    // The room URL still works when sessionStorage is unavailable.
+  }
+}
+
+function hasRoomJoinedMarker(id) {
+  try {
+    return sessionStorage.getItem(roomJoinedStorageKey(id)) === '1';
+  } catch {
+    return false;
+  }
+}
+
+function updateRoomUrl(id = '') {
+  const url = new URL(window.location.href);
+  if (id) url.searchParams.set('room', id);
+  else url.searchParams.delete('room');
+  window.history.replaceState(window.history.state, '', `${url.pathname}${url.search}${url.hash}`);
+}
+
+function finishRoomExit(id, message) {
+  clearInterval(hostHeartbeat);
+  hostHeartbeat = undefined;
+  clearInterval(roomPresenceHeartbeat);
+  roomPresenceHeartbeat = undefined;
+  if (roomEventSource) {
+    roomEventSource.close();
+    roomEventSource = undefined;
+  }
+
+  setRoomJoinedMarker(id, false);
+  roomJoined = false;
+  roomEntryInProgress = false;
+  roomId = '';
+  roomTopic = '';
+  roomHostToken = '';
+  isRoomHost = false;
+  latestRoomState = null;
+  pendingRoomId = '';
+  createRoomButton.hidden = false;
+  createRoomButton.disabled = false;
+  joinRoomButton.hidden = true;
+  joinRoomButton.disabled = true;
+  roomShare.hidden = true;
+  form.hidden = false;
+  updatePlayerPermissions();
+  updateRoomUrl();
+  showRoomStatus(message);
+  refreshRoomList();
+}
+
+async function leaveRoom() {
+  if (!roomJoined) return;
+  const leavingRoomId = roomId;
+  clearInterval(roomPresenceHeartbeat);
+  roomPresenceHeartbeat = undefined;
+  let message = 'You left the room.';
+  try {
+    await requestJson(`/api/watchparty/rooms/${encodeURIComponent(leavingRoomId)}/leave`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ participantId: getRoomParticipantId() }),
+    });
+  } catch {
+    message = 'You left the room. Your presence will expire shortly.';
+  }
+  finishRoomExit(leavingRoomId, message);
+}
+
+async function deleteRoom() {
+  if (!roomJoined || !isRoomHost || !window.confirm('Delete this room and remove all participants? This cannot be undone.')) return;
+  const deletingRoomId = roomId;
+  const deletingHostToken = roomHostToken;
+  deleteRoomButton.disabled = true;
+  try {
+    await requestJson(`/api/watchparty/rooms/${encodeURIComponent(deletingRoomId)}/delete`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ hostToken: deletingHostToken }),
+    });
+    try { localStorage.removeItem(`watch-party-host:${deletingRoomId}`); } catch { /* The in-memory host session is cleared below. */ }
+    finishRoomExit(deletingRoomId, 'The room was deleted.');
+  } catch (error) {
+    showRoomStatus(`Could not delete the room: ${error.message}`, true);
+  } finally {
+    deleteRoomButton.disabled = false;
+  }
+}
+
 async function loadVideoUrl(originalUrl, loadId = ++videoLoadSequence) {
   qualityLoadSequence += 1;
   const isCurrentLoad = () => loadId === videoLoadSequence;
@@ -546,9 +648,15 @@ function startRoomRealtime() {
     }
   });
   roomEventSource.addEventListener(roomTopic, (event) => {
-    if (!roomJoined || isRoomHost) return;
+    if (!roomJoined) return;
     try {
       const state = JSON.parse(event.data);
+      if (state.deleted && state.roomId === roomId) {
+        if (isRoomHost) return;
+        finishRoomExit(state.roomId, 'The host deleted this room.');
+        return;
+      }
+      if (isRoomHost) return;
       applyRoomState(state, Date.now(), Date.now()).catch((error) => {
         showRoomStatus(`Could not apply a room update: ${error.message}`, true);
       });
@@ -580,6 +688,7 @@ async function enterRoom(id, token = '') {
   }
 
   roomEntryInProgress = true;
+  updateRoomUrl(id);
   pendingRoomId = id;
   joinRoomButton.disabled = true;
   joinRoomButton.textContent = 'در حال ورود به اتاق…';
@@ -604,6 +713,7 @@ async function enterRoom(id, token = '') {
     await refreshRoomState();
     startRoomRealtime();
     startRoomPresence();
+    setRoomJoinedMarker(id, true);
     if (isRoomHost) beginHostHeartbeats();
     else showRoomStatus('Connected as a guest. Playback is controlled by the host.');
   } catch (error) {
@@ -780,6 +890,8 @@ form.addEventListener('submit', async (event) => {
 
 createRoomButton.addEventListener('click', createRoom);
 refreshRoomsButton.addEventListener('click', refreshRoomList);
+leaveRoomButton.addEventListener('click', leaveRoom);
+deleteRoomButton.addEventListener('click', deleteRoom);
 joinRoomButton.addEventListener('click', () => {
   const id = pendingRoomId;
   // Start playback in the click gesture when the preview is already playing.
@@ -863,7 +975,8 @@ roomListRefreshTimer = setInterval(refreshRoomList, 15000);
 const requestedRoomId = new URLSearchParams(window.location.search).get('room');
 if (requestedRoomId) {
   if (/^[a-z0-9]{15}$/i.test(requestedRoomId)) {
-    prepareRoomLink(requestedRoomId);
+    if (hasRoomJoinedMarker(requestedRoomId)) enterRoom(requestedRoomId);
+    else prepareRoomLink(requestedRoomId);
   } else {
     restoreRoomEntryUi('', '', false);
   }

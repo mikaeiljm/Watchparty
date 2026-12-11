@@ -123,6 +123,61 @@ routerAdd("POST", "/api/watchparty/rooms/{roomId}/presence", (e) => {
   return e.json(200, { ok: true });
 });
 
+routerAdd("POST", "/api/watchparty/rooms/{roomId}/leave", (e) => {
+  const roomId = e.request.pathValue("roomId");
+  const body = e.requestInfo().body || {};
+  const participantId = String(body.participantId || "");
+  if (!/^[a-f0-9]{32}$/i.test(participantId)) {
+    return e.json(400, { error: "A valid participant ID is required." });
+  }
+
+  try {
+    const presence = e.app.findFirstRecordByFilter(
+      "watch_room_presence",
+      "roomId = {:roomId} && participantId = {:participantId}",
+      { roomId: roomId, participantId: participantId },
+    );
+    e.app.delete(presence);
+  } catch (_error) {
+    // Leaving is idempotent; an absent or already-removed presence needs no action.
+  }
+
+  return e.json(200, { ok: true });
+});
+
+routerAdd("POST", "/api/watchparty/rooms/{roomId}/delete", (e) => {
+  const roomId = e.request.pathValue("roomId");
+  let room;
+  try {
+    room = e.app.findRecordById("watch_rooms", roomId);
+  } catch (_error) {
+    return e.json(404, { error: "Room not found." });
+  }
+
+  const body = e.requestInfo().body || {};
+  const hostToken = String(body.hostToken || "");
+  if (!hostToken || !$security.equal(room.get("hostTokenHash"), $security.sha256(hostToken))) {
+    return e.json(403, { error: "Only this room's host can delete it." });
+  }
+
+  const presences = e.app.findRecordsByFilter("watch_room_presence", "roomId = {:roomId}", "", 0, 0, { roomId: roomId });
+  for (const presence of presences) e.app.delete(presence);
+  e.app.delete(room);
+
+  const topic = "watchparty-room-" + roomId;
+  const message = new SubscriptionMessage({
+    name: topic,
+    data: JSON.stringify({ roomId: roomId, deleted: true }),
+  });
+  const clients = e.app.subscriptionsBroker().clients();
+  for (const clientId in clients) {
+    const client = clients[clientId];
+    if (client.hasSubscription(topic)) client.send(message);
+  }
+
+  return e.json(200, { ok: true });
+});
+
 routerAdd("GET", "/api/watchparty/rooms/{roomId}", (e) => {
   let room;
   try {
