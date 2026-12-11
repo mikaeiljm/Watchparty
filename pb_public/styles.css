@@ -34,6 +34,10 @@ h1 { margin: 12px 0 8px; font-size: clamp(32px, 6vw, 48px); letter-spacing: -.04
 .room-heading button { min-height: 42px; }
 .room-status { margin: 13px 0 0; color: #b7bdcd; font-size: 14px; line-height: 1.5; overflow-wrap: anywhere; }
 .room-status.error { color: #ffaaa9; }
+.room-name-field { margin-top: 14px; }
+.room-name-field label { display: block; margin-bottom: 7px; color: #dce0eb; font-size: 13px; font-weight: 650; }
+.room-name-field label span { color: #a4a9b8; font-weight: 400; }
+.room-name-field input { width: 100%; height: 42px; }
 .room-lobby { margin-top: 18px; padding-top: 15px; border-top: 1px solid #34394a; }
 .room-lobby-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .room-lobby-heading h3 { margin: 0; font-size: 15px; }

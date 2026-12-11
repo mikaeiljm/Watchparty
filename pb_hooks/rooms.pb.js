@@ -2,6 +2,9 @@
 
 routerAdd("POST", "/api/watchparty/rooms/create", (e) => {
   const collection = e.app.findCollectionByNameOrId("watch_rooms");
+  const body = e.requestInfo().body || {};
+  const roomName = typeof body.roomName === "string" ? body.roomName.trim() : "";
+  if (roomName.length > 80) return e.json(400, { error: "Room names must be 80 characters or fewer." });
   const hostToken = $security.randomString(48);
   const now = Date.now();
   const room = new Record(collection, {
@@ -11,12 +14,14 @@ routerAdd("POST", "/api/watchparty/rooms/create", (e) => {
     position: 0,
     stateTimestamp: now,
     last_activity_at: now,
+    roomName: roomName,
   });
 
   e.app.save(room);
 
   return e.json(200, {
     roomId: room.id,
+    roomName: roomName,
     hostToken: hostToken,
     originalVideoUrl: "",
     playing: false,
@@ -48,13 +53,74 @@ routerAdd("GET", "/api/watchparty/rooms", (e) => {
     { cutoff: cutoff },
   );
   const hasMore = records.length > pageSize;
+  const presenceCutoff = Date.now() - 30 * 1000;
   const rooms = records.slice(0, pageSize).map((room) => ({
     roomId: room.id,
+    roomName: room.get("roomName") || "",
     lastActivityAt: Number(room.get("last_activity_at")) || 0,
+    onlineParticipants: e.app.findRecordsByFilter(
+      "watch_room_presence",
+      "roomId = {:roomId} && lastSeenAt >= {:cutoff}",
+      "",
+      0,
+      0,
+      { roomId: room.id, cutoff: presenceCutoff },
+    ).length,
     passwordProtected: false,
   }));
 
   return e.json(200, { rooms: rooms, limit: pageSize, offset: offset, hasMore: hasMore });
+});
+
+routerAdd("POST", "/api/watchparty/rooms/{roomId}/presence", (e) => {
+  const roomId = e.request.pathValue("roomId");
+  let room;
+  try {
+    room = e.app.findRecordById("watch_rooms", roomId);
+  } catch (_error) {
+    return e.json(404, { error: "Room not found." });
+  }
+
+  const body = e.requestInfo().body || {};
+  const participantId = String(body.participantId || "");
+  if (!/^[a-f0-9]{32}$/i.test(participantId)) {
+    return e.json(400, { error: "A valid participant ID is required." });
+  }
+
+  const now = Date.now();
+  const collection = e.app.findCollectionByNameOrId("watch_room_presence");
+  let presence;
+  try {
+    presence = e.app.findFirstRecordByFilter(
+      collection,
+      "roomId = {:roomId} && participantId = {:participantId}",
+      { roomId: roomId, participantId: participantId },
+    );
+  } catch (_error) {
+    presence = new Record(collection, { roomId: roomId, participantId: participantId });
+  }
+
+  presence.set("lastSeenAt", now);
+  try {
+    e.app.save(presence);
+  } catch (_error) {
+    // A concurrent first heartbeat may win the unique room/participant insert.
+    try {
+      presence = e.app.findFirstRecordByFilter(
+        collection,
+        "roomId = {:roomId} && participantId = {:participantId}",
+        { roomId: roomId, participantId: participantId },
+      );
+      presence.set("lastSeenAt", now);
+      e.app.save(presence);
+    } catch (_retryError) {
+      return e.json(500, { error: "Could not update room presence." });
+    }
+  }
+
+  room.set("last_activity_at", now);
+  e.app.save(room);
+  return e.json(200, { ok: true });
 });
 
 routerAdd("GET", "/api/watchparty/rooms/{roomId}", (e) => {

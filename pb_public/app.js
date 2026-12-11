@@ -8,6 +8,7 @@ const qualitySelector = document.querySelector('#quality-selector');
 const createRoomButton = document.querySelector('#create-room');
 const joinRoomButton = document.querySelector('#join-room');
 const roomStatus = document.querySelector('#room-status');
+const roomNameInput = document.querySelector('#room-name');
 const roomListStatus = document.querySelector('#room-list-status');
 const roomList = document.querySelector('#room-list');
 const refreshRoomsButton = document.querySelector('#refresh-rooms');
@@ -33,6 +34,7 @@ let roomEntryInProgress = false;
 let pendingRoomId = '';
 let roomEventSource;
 let hostHeartbeat;
+let roomPresenceHeartbeat;
 let hostCommandQueue = Promise.resolve();
 let serverClockOffset = 0;
 let latestRoomTimestamp = 0;
@@ -232,13 +234,18 @@ async function refreshRoomList() {
       details.className = 'room-item-details';
       const title = document.createElement('strong');
       const id = String(room.roomId || '');
-      title.textContent = id.length > 12 ? `${id.slice(0, 6)}…${id.slice(-4)}` : id;
+      const roomName = String(room.roomName || '').trim();
+      title.textContent = roomName || (id.length > 12 ? `${id.slice(0, 6)}…${id.slice(-4)}` : id);
+      if (roomName) title.title = id;
       const activity = document.createElement('span');
       const activityDate = new Date(Number(room.lastActivityAt));
       activity.textContent = Number.isFinite(activityDate.getTime())
         ? `Last active ${activityDate.toLocaleString()}`
         : 'Activity time unavailable';
-      details.append(title, activity);
+      const participants = document.createElement('span');
+      const onlineParticipants = Number.isInteger(room.onlineParticipants) ? room.onlineParticipants : 0;
+      participants.textContent = `${onlineParticipants} online`;
+      details.append(title, activity, participants);
       if (room.passwordProtected === true) {
         const lock = document.createElement('span');
         lock.className = 'room-lock';
@@ -263,6 +270,49 @@ async function refreshRoomList() {
     roomListRequestInProgress = false;
     refreshRoomsButton.disabled = false;
   }
+}
+
+function getRoomParticipantId() {
+  let participantId = '';
+  try {
+    participantId = sessionStorage.getItem('watch-party-participant-id') || '';
+  } catch {
+    // Generate an in-memory identifier when storage is unavailable.
+  }
+  if (/^[a-f0-9]{32}$/i.test(participantId)) return participantId;
+
+  const bytes = new Uint8Array(16);
+  if (window.crypto?.getRandomValues) {
+    window.crypto.getRandomValues(bytes);
+  } else {
+    for (let i = 0; i < bytes.length; i++) bytes[i] = Math.floor(Math.random() * 256);
+  }
+  participantId = Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('');
+  try {
+    sessionStorage.setItem('watch-party-participant-id', participantId);
+  } catch {
+    // The identifier remains valid for this page session.
+  }
+  return participantId;
+}
+
+async function sendRoomPresence() {
+  if (!roomJoined || !roomId) return;
+  try {
+    await requestJson(`/api/watchparty/rooms/${encodeURIComponent(roomId)}/presence`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ participantId: getRoomParticipantId() }),
+    });
+  } catch {
+    // A missed presence heartbeat expires naturally and does not affect room playback.
+  }
+}
+
+function startRoomPresence() {
+  clearInterval(roomPresenceHeartbeat);
+  sendRoomPresence();
+  roomPresenceHeartbeat = setInterval(sendRoomPresence, 10000);
 }
 
 async function loadVideoUrl(originalUrl, loadId = ++videoLoadSequence) {
@@ -447,6 +497,8 @@ function restoreRoomEntryUi(id, reason, canRetry) {
   pendingRoomId = canRetry ? id : '';
   clearInterval(hostHeartbeat);
   hostHeartbeat = undefined;
+  clearInterval(roomPresenceHeartbeat);
+  roomPresenceHeartbeat = undefined;
   if (roomEventSource) {
     roomEventSource.close();
     roomEventSource = undefined;
@@ -551,6 +603,7 @@ async function enterRoom(id, token = '') {
   try {
     await refreshRoomState();
     startRoomRealtime();
+    startRoomPresence();
     if (isRoomHost) beginHostHeartbeats();
     else showRoomStatus('Connected as a guest. Playback is controlled by the host.');
   } catch (error) {
@@ -589,7 +642,11 @@ async function createRoom() {
   createRoomButton.disabled = true;
   showRoomStatus('Creating a room…');
   try {
-    const created = await requestJson('/api/watchparty/rooms/create', { method: 'POST' });
+    const created = await requestJson('/api/watchparty/rooms/create', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ roomName: roomNameInput.value.trim() }),
+    });
     const storageKey = `watch-party-host:${created.roomId}`;
     roomHostToken = created.hostToken;
     try {
@@ -796,6 +853,7 @@ guestMute.addEventListener('click', () => {
 window.addEventListener('beforeunload', () => {
   if (roomEventSource) roomEventSource.close();
   clearInterval(hostHeartbeat);
+  clearInterval(roomPresenceHeartbeat);
   clearInterval(roomListRefreshTimer);
 });
 
