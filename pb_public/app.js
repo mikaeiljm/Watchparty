@@ -6,6 +6,7 @@ const videoStage = document.querySelector('#video-stage');
 const playerCard = document.querySelector('.player-card');
 const fullscreenButton = document.querySelector('#fullscreen-button');
 const status = document.querySelector('#status');
+let fullscreenControlsTimer;
 const roomIntro = document.querySelector('#room-intro');
 const lobbyControls = document.querySelector('#lobby-controls');
 const roomPlayerView = document.querySelector('#room-player-view');
@@ -924,7 +925,36 @@ function updateFullscreenButton() {
   const fullscreen = document.fullscreenElement === playerCard;
   fullscreenButton.textContent = fullscreen ? 'Exit fullscreen' : 'Fullscreen';
   fullscreenButton.setAttribute('aria-label', fullscreen ? 'Exit fullscreen' : 'Enter fullscreen');
+  playerCard.classList.remove('controls-hidden');
+  clearTimeout(fullscreenControlsTimer);
+  if (fullscreen) scheduleFullscreenControlsHide();
 }
+
+function showFullscreenControls() {
+  playerCard.classList.remove('controls-hidden');
+  scheduleFullscreenControlsHide();
+}
+
+function scheduleFullscreenControlsHide() {
+  clearTimeout(fullscreenControlsTimer);
+  if (document.fullscreenElement !== playerCard || playerCard.querySelector('.fullscreen-controls :focus')) return;
+  fullscreenControlsTimer = setTimeout(() => playerCard.classList.add('controls-hidden'), 3000);
+}
+
+['pointermove', 'pointerdown', 'touchstart', 'keydown'].forEach((eventName) => {
+  playerCard.addEventListener(eventName, showFullscreenControls, { passive: eventName === 'touchstart' });
+});
+playerCard.querySelector('.fullscreen-controls').addEventListener('focusin', () => {
+  clearTimeout(fullscreenControlsTimer);
+  playerCard.classList.remove('controls-hidden');
+});
+playerCard.querySelector('.fullscreen-controls').addEventListener('focusout', scheduleFullscreenControlsHide);
+window.addEventListener('resize', () => {
+  if (document.fullscreenElement === playerCard) requestAnimationFrame(() => videoStage.getBoundingClientRect());
+});
+window.addEventListener('orientationchange', () => {
+  if (document.fullscreenElement === playerCard) requestAnimationFrame(() => videoStage.getBoundingClientRect());
+});
 
 fullscreenButton.addEventListener('click', async () => {
   try {
