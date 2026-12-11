@@ -21,6 +21,8 @@ let roomTopic = '';
 let roomHostToken = '';
 let isRoomHost = false;
 let roomJoined = false;
+let roomEntryInProgress = false;
+let pendingRoomId = '';
 let roomEventSource;
 let hostHeartbeat;
 let hostCommandQueue = Promise.resolve();
@@ -303,6 +305,35 @@ async function refreshRoomState() {
   await applyRoomState(received.state, received.requestStarted, received.receivedAt);
 }
 
+function restoreRoomEntryUi(id, reason, canRetry) {
+  roomJoined = false;
+  roomId = '';
+  roomTopic = '';
+  roomHostToken = '';
+  isRoomHost = false;
+  pendingRoomId = canRetry ? id : '';
+  clearInterval(hostHeartbeat);
+  hostHeartbeat = undefined;
+  if (roomEventSource) {
+    roomEventSource.close();
+    roomEventSource = undefined;
+  }
+
+  createRoomButton.hidden = false;
+  createRoomButton.disabled = false;
+  joinRoomButton.hidden = !canRetry;
+  joinRoomButton.disabled = false;
+  joinRoomButton.textContent = canRetry ? 'تلاش دوباره برای ورود به اتاق' : 'ورود به اتاق';
+  form.hidden = false;
+  roomShare.hidden = true;
+
+  if (canRetry) {
+    showRoomStatus(`ورود به اتاق ناموفق بود (${reason}). دوباره تلاش کنید یا از صفحه اصلی اتاق جدید بسازید.`, true);
+  } else {
+    showRoomStatus('شناسهٔ اتاق معتبر نیست. لینک را بررسی کنید یا از صفحهٔ اصلی اتاق جدید بسازید.', true);
+  }
+}
+
 async function updateRealtimeSubscriptions(clientId) {
   const response = await fetch('/api/realtime', {
     method: 'POST',
@@ -357,6 +388,18 @@ function beginHostHeartbeats() {
 }
 
 async function enterRoom(id, token = '') {
+  if (roomEntryInProgress || roomJoined) return;
+  if (!/^[a-z0-9]{15}$/i.test(id)) {
+    restoreRoomEntryUi('', '', false);
+    return;
+  }
+
+  roomEntryInProgress = true;
+  pendingRoomId = id;
+  joinRoomButton.disabled = true;
+  joinRoomButton.textContent = 'در حال ورود به اتاق…';
+  showRoomStatus('در حال دریافت وضعیت اتاق…');
+
   roomId = id;
   roomTopic = `watchparty-room-${id}`;
   try {
@@ -378,7 +421,9 @@ async function enterRoom(id, token = '') {
     if (isRoomHost) beginHostHeartbeats();
     else showRoomStatus('Connected as a guest. Playback is controlled by the host.');
   } catch (error) {
-    showRoomStatus(`Could not join this room: ${error.message}`, true);
+    restoreRoomEntryUi(id, error.message, true);
+  } finally {
+    roomEntryInProgress = false;
   }
 }
 
@@ -436,23 +481,30 @@ async function createRoom() {
 }
 
 async function prepareRoomLink(id) {
-  roomId = id;
+  pendingRoomId = id;
   joinRoomButton.hidden = false;
   joinRoomButton.disabled = true;
   createRoomButton.hidden = true;
   form.hidden = true;
-  showRoomStatus('Loading the room preview…');
+  showRoomStatus('در حال بارگذاری پیش‌نمایش اتاق…');
+
+  let received;
+  try {
+    received = await fetchRoomState(id);
+  } catch (error) {
+    restoreRoomEntryUi(id, error.message, true);
+    return;
+  }
 
   try {
-    const received = await fetchRoomState(id);
     preloadedRoomState = received.state;
     if (preloadedRoomState.originalVideoUrl) {
       await loadVideoUrl(preloadedRoomState.originalVideoUrl);
       await waitForVideoMetadata();
     }
-    showRoomStatus(`Room ${id} is ready. Select “ورود به اتاق” to join with sound enabled.`);
+    showRoomStatus(`اتاق ${id} آماده است. برای ورود و فعال‌کردن پخش صدا، «ورود به اتاق» را بزنید.`);
   } catch (error) {
-    showRoomStatus(`Room preview could not be loaded: ${error.message}. You can still enter the room.`, true);
+    showRoomStatus(`پیش‌نمایش ویدئو بارگذاری نشد (${error.message}). می‌توانید همچنان وارد اتاق شوید.`, true);
   } finally {
     joinRoomButton.disabled = false;
   }
@@ -525,7 +577,7 @@ form.addEventListener('submit', async (event) => {
 
 createRoomButton.addEventListener('click', createRoom);
 joinRoomButton.addEventListener('click', () => {
-  const id = roomId;
+  const id = pendingRoomId;
   // Start playback in the click gesture when the preview is already playing.
   // This gives browsers the user activation needed for audible playback.
   if (preloadedRoomState?.playing && video.readyState >= HTMLMediaElement.HAVE_METADATA) {
@@ -579,10 +631,6 @@ if (requestedRoomId) {
   if (/^[a-z0-9]{15}$/i.test(requestedRoomId)) {
     prepareRoomLink(requestedRoomId);
   } else {
-    createRoomButton.hidden = true;
-    joinRoomButton.hidden = false;
-    joinRoomButton.disabled = true;
-    form.hidden = true;
-    showRoomStatus('This room link has an invalid room ID.', true);
+    restoreRoomEntryUi('', '', false);
   }
 }
