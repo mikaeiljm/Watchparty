@@ -11,6 +11,9 @@ const roomStatus = document.querySelector('#room-status');
 const roomShare = document.querySelector('#room-share');
 const roomLink = document.querySelector('#room-link');
 const copyRoomLinkButton = document.querySelector('#copy-room-link');
+const guestVolumeControls = document.querySelector('#guest-volume-controls');
+const guestVolume = document.querySelector('#guest-volume');
+const guestMute = document.querySelector('#guest-mute');
 
 let hls;
 let activeMedia = null;
@@ -37,6 +40,14 @@ let ignoredPlayEvents = 0;
 let ignoredPauseEvents = 0;
 let ignoredSeekEvents = 0;
 let preloadedRoomState;
+let latestRoomState = null;
+
+function updatePlayerPermissions() {
+  const guestInRoom = roomJoined && !isRoomHost;
+  video.controls = !guestInRoom;
+  guestVolumeControls.hidden = !guestInRoom;
+  form.hidden = guestInRoom || (roomJoined && !isRoomHost);
+}
 
 function showStatus(message, isError = false) {
   status.textContent = message;
@@ -309,6 +320,7 @@ async function applyRoomState(state, requestStarted, receivedAt) {
     clearPendingRoomVideoLoad();
   }
   latestRoomTimestamp = state.stateTimestamp;
+  latestRoomState = state;
   observeServerClock(state, requestStarted, receivedAt);
 
   if (pendingRoomVideoLoadId === videoLoadSequence && state.originalVideoUrl === pendingRoomVideoUrl) {
@@ -368,6 +380,8 @@ function restoreRoomEntryUi(id, reason, canRetry) {
   roomTopic = '';
   roomHostToken = '';
   isRoomHost = false;
+  latestRoomState = null;
+  updatePlayerPermissions();
   pendingRoomId = canRetry ? id : '';
   clearInterval(hostHeartbeat);
   hostHeartbeat = undefined;
@@ -466,10 +480,10 @@ async function enterRoom(id, token = '') {
   }
   isRoomHost = Boolean(roomHostToken);
   roomJoined = true;
+  updatePlayerPermissions();
   latestRoomTimestamp = 0;
   createRoomButton.hidden = true;
   joinRoomButton.hidden = true;
-  form.hidden = !isRoomHost;
   setRoomShareLink(id);
 
   try {
@@ -671,12 +685,22 @@ video.addEventListener('play', () => {
     ignoredPlayEvents -= 1;
     return;
   }
+  if (roomJoined && !isRoomHost) {
+    ignoredPauseEvents += 1;
+    video.pause();
+    if (latestRoomState) applyRoomPlayback(latestRoomState);
+    return;
+  }
   if (isRoomHost && currentOriginalUrl) sendRoomCommand('play');
 });
 
 video.addEventListener('pause', () => {
   if (ignoredPauseEvents > 0) {
     ignoredPauseEvents -= 1;
+    return;
+  }
+  if (roomJoined && !isRoomHost && !video.ended) {
+    if (latestRoomState) applyRoomPlayback(latestRoomState);
     return;
   }
   if (isRoomHost && currentOriginalUrl && !video.ended) sendRoomCommand('pause');
@@ -687,7 +711,22 @@ video.addEventListener('seeked', () => {
     ignoredSeekEvents -= 1;
     return;
   }
+  if (roomJoined && !isRoomHost) {
+    if (latestRoomState) applyRoomPlayback(latestRoomState);
+    return;
+  }
   if (isRoomHost && currentOriginalUrl) sendRoomCommand('seek');
+});
+
+guestVolume.addEventListener('input', () => {
+  video.volume = Number(guestVolume.value);
+  video.muted = video.volume === 0;
+  guestMute.textContent = video.muted ? 'Unmute' : 'Mute';
+});
+
+guestMute.addEventListener('click', () => {
+  video.muted = !video.muted;
+  guestMute.textContent = video.muted ? 'Unmute' : 'Mute';
 });
 
 window.addEventListener('beforeunload', () => {

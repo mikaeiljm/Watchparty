@@ -51,6 +51,11 @@
           <select id="quality-selector" aria-label="Video quality"></select>
         </div>
         <video id="video" controls playsinline preload="metadata"></video>
+        <div id="guest-volume-controls" class="guest-volume-controls" hidden>
+          <button id="guest-mute" type="button" aria-label="Mute video">Mute</button>
+          <label for="guest-volume">Volume</label>
+          <input id="guest-volume" type="range" min="0" max="1" step="0.01" value="1" aria-label="Volume">
+        </div>
         <p id="status" class="status" role="status" aria-live="polite">Enter an Aparat URL to get started.</p>
       </section>
       <p class="note">The server requests video info only. Video playback is requested directly from Aparat in your browser.</p>
