@@ -146,14 +146,15 @@ function showFileQualities(qualities, selectedUrl) {
 
 function playHls(url, loadId) {
   activeMedia = { kind: 'hls', url, loadId };
-  if (video.canPlayType('application/vnd.apple.mpegurl')) {
-    // Native HLS does not expose a portable quality switch API.
-    video.src = url;
-    video.load();
-    showStatus('HLS stream loaded. Press play to start.');
-    return;
-  }
+  // Prefer hls.js wherever MSE is available: native HLS (common on phones)
+  // does not expose levels or a quality-switch API.
   if (!window.Hls || !Hls.isSupported()) {
+    if (video.canPlayType('application/vnd.apple.mpegurl')) {
+      video.src = url;
+      video.load();
+      showStatus('HLS stream loaded. Quality selection is unavailable in this browser. Press play to start.');
+      return;
+    }
     throw new Error('This browser does not support HLS playback (native HLS and hls.js are both unavailable).');
   }
 
@@ -932,6 +933,16 @@ fullscreenButton.addEventListener('click', async () => {
   }
 });
 document.addEventListener('fullscreenchange', updateFullscreenButton);
+document.addEventListener('fullscreenchange', async () => {
+  const orientation = screen.orientation;
+  if (!orientation?.lock) return;
+  try {
+    if (document.fullscreenElement === videoStage) await orientation.lock('landscape');
+    else orientation.unlock?.();
+  } catch {
+    // Orientation locking is optional and commonly rejected on unsupported devices.
+  }
+});
 deleteRoomButton.addEventListener('click', deleteRoom);
 joinRoomButton.addEventListener('click', () => {
   const id = pendingRoomId;
