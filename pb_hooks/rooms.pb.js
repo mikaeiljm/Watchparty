@@ -1,0 +1,150 @@
+/// <reference path="../pb_data/types.d.ts" />
+
+routerAdd("POST", "/api/watchparty/rooms/create", (e) => {
+  const collection = e.app.findCollectionByNameOrId("watch_rooms");
+  const hostToken = $security.randomString(48);
+  const now = Date.now();
+  const room = new Record(collection, {
+    hostTokenHash: $security.sha256(hostToken),
+    originalVideoUrl: "",
+    playing: false,
+    position: 0,
+    stateTimestamp: now,
+  });
+
+  e.app.save(room);
+
+  return e.json(200, {
+    roomId: room.id,
+    hostToken: hostToken,
+    originalVideoUrl: "",
+    playing: false,
+    position: 0,
+    stateTimestamp: now,
+    serverNow: now,
+  });
+});
+
+routerAdd("GET", "/api/watchparty/rooms/{roomId}", (e) => {
+  let room;
+  try {
+    room = e.app.findRecordById("watch_rooms", e.request.pathValue("roomId"));
+  } catch (_error) {
+    return e.json(404, { error: "Room not found." });
+  }
+
+  return e.json(200, {
+    roomId: room.id,
+    originalVideoUrl: room.get("originalVideoUrl") || "",
+    playing: room.getBool("playing"),
+    position: Number(room.get("position")) || 0,
+    stateTimestamp: Number(room.get("stateTimestamp")) || 0,
+    serverNow: Date.now(),
+  });
+});
+
+routerAdd("POST", "/api/watchparty/rooms/{roomId}/command", (e) => {
+  const roomId = e.request.pathValue("roomId");
+  let room;
+  try {
+    room = e.app.findRecordById("watch_rooms", roomId);
+  } catch (_error) {
+    return e.json(404, { error: "Room not found." });
+  }
+
+  const body = e.requestInfo().body || {};
+  const hostToken = String(body.hostToken || "");
+  if (!hostToken || !$security.equal(room.get("hostTokenHash"), $security.sha256(hostToken))) {
+    return e.json(403, { error: "Only this room's host can control playback." });
+  }
+
+  const action = String(body.action || "");
+  const now = Date.now();
+  const topic = "watchparty-room-" + roomId;
+
+  function validPosition(value) {
+    return typeof value === "number" && isFinite(value) && value >= 0 && value <= 31536000;
+  }
+
+  function stateForRoom(record) {
+    return {
+      roomId: record.id,
+      originalVideoUrl: record.get("originalVideoUrl") || "",
+      playing: record.getBool("playing"),
+      position: Number(record.get("position")) || 0,
+      stateTimestamp: Number(record.get("stateTimestamp")) || 0,
+      serverNow: Date.now(),
+    };
+  }
+
+  function broadcastState(state) {
+    const message = new SubscriptionMessage({
+      name: topic,
+      data: JSON.stringify(state),
+    });
+    const clients = e.app.subscriptionsBroker().clients();
+    for (const clientId in clients) {
+      const client = clients[clientId];
+      if (client.hasSubscription(topic)) client.send(message);
+    }
+  }
+
+  if (action === "setVideo") {
+    const originalVideoUrl = String(body.originalVideoUrl || "");
+    const isAparatVideo = /^https:\/\/(?:[a-z0-9-]+\.)*aparat\.com(?::443)?\/v\/[a-z0-9_-]+\/?(?:[?#].*)?$/i.test(originalVideoUrl);
+    const isDirectVideo = /^https?:\/\/[^\s\/?#]+(?::\d+)?\/[^?#]*\.(?:mp4|webm|mkv|m3u8)(?:[?#].*)?$/i.test(originalVideoUrl);
+    if (!isAparatVideo && !isDirectVideo) {
+      return e.json(400, { error: "Use an Aparat /v/HASH URL or a direct HTTP(S) media URL ending in .mp4, .webm, .mkv, or .m3u8." });
+    }
+    if (!validPosition(body.position) || typeof body.playing !== "boolean") {
+      return e.json(400, { error: "Video position and playing state are required." });
+    }
+    room.set("originalVideoUrl", originalVideoUrl);
+    room.set("position", body.position);
+    room.set("playing", body.playing);
+  } else if (action === "play" || action === "pause" || action === "seek") {
+    if (!room.get("originalVideoUrl")) {
+      return e.json(400, { error: "The host must set a video before controlling playback." });
+    }
+    if (!validPosition(body.position)) {
+      return e.json(400, { error: "A valid playback position is required." });
+    }
+    room.set("position", body.position);
+    if (action === "play") room.set("playing", true);
+    if (action === "pause") room.set("playing", false);
+  } else if (action === "heartbeat") {
+    if (!room.get("originalVideoUrl")) {
+      return e.json(400, { error: "The host must set a video before sending heartbeats." });
+    }
+    if (!validPosition(body.position) || typeof body.playing !== "boolean") {
+      return e.json(400, { error: "A valid playback position and playing state are required." });
+    }
+    room.set("position", body.position);
+    room.set("playing", body.playing);
+  } else {
+    return e.json(400, { error: "Unknown room command." });
+  }
+
+  room.set("stateTimestamp", now);
+  e.app.save(room);
+
+  const state = stateForRoom(room);
+  broadcastState(state);
+  return e.json(200, state);
+});
+
+onRealtimeSubscribeRequest((e) => {
+  const subscriptions = e.subscriptions || [];
+  for (let i = 0; i < subscriptions.length; i++) {
+    const match = String(subscriptions[i]).match(/^watchparty-room-([a-z0-9]{15})$/i);
+    if (!match) throw new ForbiddenError("Only active watch-party room topics are allowed.");
+
+    try {
+      e.app.findRecordById("watch_rooms", match[1]);
+    } catch (_error) {
+      throw new NotFoundError("Room not found.");
+    }
+  }
+
+  return e.next();
+});

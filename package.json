@@ -1,0 +1,16 @@
+{
+  "name": "aparat-watch-party-poc",
+  "version": "1.0.0",
+  "private": true,
+  "description": "A minimal Aparat stream playback proof of concept",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "dependencies": {
+    "express": "^5.1.0"
+  }
+}

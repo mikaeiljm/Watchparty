@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#10131c">
+    <title>Aparat Watch Party — Proof of Concept</title>
+    <link rel="stylesheet" href="/styles.css">
+    <script defer src="https://cdn.jsdelivr.net/npm/hls.js@1"></script>
+    <script defer src="/app.js"></script>
+  </head>
+  <body>
+    <main class="page">
+      <header class="intro">
+        <p class="eyebrow">WATCH PARTY · STEP 1</p>
+        <h1>Play an Aparat video</h1>
+        <p class="subtitle">Paste a public Aparat video link to load its stream directly in your browser.</p>
+      </header>
+
+      <form id="video-form" class="url-form">
+        <label for="video-url">Aparat video URL or direct media link</label>
+        <div class="url-row">
+          <input id="video-url" name="url" type="url" inputmode="url" autocomplete="url"
+            placeholder="https://www.aparat.com/v/psypuuy or https://example.com/video.m3u8" required>
+          <button id="play-button" type="submit">Load video</button>
+        </div>
+      </form>
+
+      <section class="player-card" aria-label="Video player">
+        <div id="quality-control" class="quality-control" hidden>
+          <label for="quality-selector">Quality</label>
+          <select id="quality-selector" aria-label="Video quality"></select>
+        </div>
+        <video id="video" controls playsinline preload="metadata"></video>
+        <p id="status" class="status" role="status" aria-live="polite">Enter an Aparat URL to get started.</p>
+      </section>
+      <p class="note">The server requests video info only. Video playback is requested directly from Aparat in your browser.</p>
+    </main>
+  </body>
+</html>

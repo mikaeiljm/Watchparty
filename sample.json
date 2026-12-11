@@ -1,0 +1,359 @@
+{
+  "data": {
+    "type": "VideoShow",
+    "id": "74655634",
+    "attributes": {
+      "id": 74655634,
+      "title": "پادکست مجلۀ اکنون - قسمت ۱۲۲: سینمای مستند (همراه با عبدالحسین بدرلو)",
+      "description": "پادکست مجلۀ اکنون\nقسمت ۱۲۲: سینمای مستند (همراه با عبدالحسین بدرلو)\n\nدر صدوبیست‌ودومین قسمت از پادکست مجلۀ اکنون، یاسر فریادرس، سردبیر مجله و میزبان این برنامه با عبدالحسین بدرلو، مدیر گروه مستند روایت فتح، به بهانۀ برگزاری بیستمین جشنوارۀ بین‌المللی فیلم مستند ایران &laquo;سینماحقیقت&raquo;، دربارۀ دیده شدن در سینمای مستند با یکدیگر گفت‌وگو می‌کنند.\n\nاکنون: مجلۀ مطالعات رسانه\n\nپایگاه‌های اینترنتی مجلۀ اکنون:\ntakl.ink/aknoon",
+      "uid": "psypuuy",
+      "visit_cnt": "1,545",
+      "visit_cnt_non_formatted": 1545,
+      "like_cnt_non_formatted": 11,
+      "big_poster": "https://static.cdn.asset.aparat.com/avt/74655634-5718-l__1794.jpg?width=900&quality=90&secret=bZm2OpzHl5osd33L5JMoUA",
+      "medium_poster": "https://static.cdn.asset.aparat.com/avt/74655634-5718-l__1794.jpg?width=700&quality=90&secret=S_r_13JwqXKdAafHpLpBOw",
+      "small_poster": "https://static.cdn.asset.aparat.com/avt/74655634-5718-l__1794.jpg?width=300&quality=90&secret=4nMAU-mXFLAFTFy8W3JWmw",
+      "duration": "2487",
+      "meta_duration": "PT41M27S",
+      "date_exact": "19 آذر 1405 18:01",
+      "sdate": "23 ساعت پیش",
+      "sdate_timediff": 85081,
+      "sdate_real": "2026-12-10 18:01:59",
+      "deleted": "no",
+      "mdate": "2026-12-10T18:01:59+03:30",
+      "file_link_all": [
+        {
+          "text": "با کیفیت 144p",
+          "size": "28.75 مگابایت",
+          "profile": "144p",
+          "urls": [
+            "https://hajifirouz30.cdn.asset.aparat.com/aparat-video/c49232e9969c21c4b9df4b9b8aadcdcd74655634-144p.mp4?wmsAuthSign=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJ0b2tlbiI6ImZiOWMyNTNjOGUzMTBkMmVhZWY4Yjg2YzI5OGNmN2M3IiwiZXhwIjoxNzk3MDE2MjAwLCJpc3MiOiJTYWJhIElkZWEgR1NJRyJ9.runVmQdiI8YcD0B2ptxlo3F7J7qmW8DznYkw--dsrJs"
+          ]
+        },
+        {
+          "text": "با کیفیت 240p",
+          "size": "39.81 مگابایت",
+          "profile": "240p",
+          "urls": [
+            "https://hajifirouz30.cdn.asset.aparat.com/aparat-video/c49232e9969c21c4b9df4b9b8aadcdcd74655634-240p.mp4?wmsAuthSign=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJ0b2tlbiI6ImZiOWMyNTNjOGUzMTBkMmVhZWY4Yjg2YzI5OGNmN2M3IiwiZXhwIjoxNzk3MDE2MjAwLCJpc3MiOiJTYWJhIElkZWEgR1NJRyJ9.runVmQdiI8YcD0B2ptxlo3F7J7qmW8DznYkw--dsrJs"
+          ]
+        },
+        {
+          "text": "با کیفیت 360p",
+          "size": "76.94 مگابایت",
+          "profile": "360p",
+          "urls": [
+            "https://hajifirouz30.cdn.asset.aparat.com/aparat-video/c49232e9969c21c4b9df4b9b8aadcdcd74655634-360p.mp4?wmsAuthSign=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJ0b2tlbiI6ImZiOWMyNTNjOGUzMTBkMmVhZWY4Yjg2YzI5OGNmN2M3IiwiZXhwIjoxNzk3MDE2MjAwLCJpc3MiOiJTYWJhIElkZWEgR1NJRyJ9.runVmQdiI8YcD0B2ptxlo3F7J7qmW8DznYkw--dsrJs"
+          ]
+        },
+        {
+          "text": "با کیفیت 480p",
+          "size": "109.62 مگابایت",
+          "profile": "480p",
+          "urls": [
+            "https://hajifirouz30.cdn.asset.aparat.com/aparat-video/c49232e9969c21c4b9df4b9b8aadcdcd74655634-480p.mp4?wmsAuthSign=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJ0b2tlbiI6ImZiOWMyNTNjOGUzMTBkMmVhZWY4Yjg2YzI5OGNmN2M3IiwiZXhwIjoxNzk3MDE2MjAwLCJpc3MiOiJTYWJhIElkZWEgR1NJRyJ9.runVmQdiI8YcD0B2ptxlo3F7J7qmW8DznYkw--dsrJs"
+          ]
+        },
+        {
+          "text": "با کیفیت 720p",
+          "size": "200.63 مگابایت",
+          "profile": "720p",
+          "urls": [
+            "https://hajifirouz30.cdn.asset.aparat.com/aparat-video/c49232e9969c21c4b9df4b9b8aadcdcd74655634-720p.mp4?wmsAuthSign=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJ0b2tlbiI6ImZiOWMyNTNjOGUzMTBkMmVhZWY4Yjg2YzI5OGNmN2M3IiwiZXhwIjoxNzk3MDE2MjAwLCJpc3MiOiJTYWJhIElkZWEgR1NJRyJ9.runVmQdiI8YcD0B2ptxlo3F7J7qmW8DznYkw--dsrJs"
+          ]
+        },
+        {
+          "text": "با کیفیت 1080p",
+          "size": "426.55 مگابایت",
+          "profile": "1080p",
+          "urls": [
+            "https://hajifirouz30.cdn.asset.aparat.com/aparat-video/c49232e9969c21c4b9df4b9b8aadcdcd74655634-1080p.mp4?wmsAuthSign=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJ0b2tlbiI6ImZiOWMyNTNjOGUzMTBkMmVhZWY4Yjg2YzI5OGNmN2M3IiwiZXhwIjoxNzk3MDE2MjAwLCJpc3MiOiJTYWJhIElkZWEgR1NJRyJ9.runVmQdiI8YcD0B2ptxlo3F7J7qmW8DznYkw--dsrJs"
+          ]
+        }
+      ],
+      "file_link": "https://hajifirouz30.cdn.asset.aparat.com/aparat-video/c49232e9969c21c4b9df4b9b8aadcdcd74655634-1080p.apt?wmsAuthSign=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJ0b2tlbiI6ImNiZGJhZjkwMTBhNmRhZDY3MDMyYTZkYmYxZGI5Y2M2IiwiZXhwIjoxNzk3MDE2MjAwLCJpc3MiOiJTYWJhIElkZWEgR1NJRyJ9.ga893SUPvViy-u5SVK6w-Yl32erUIMViOTlZKciQ5cM",
+      "hls_link": "https://www.aparat.com/external/chelsea/manifest.m3u8?q=fyTcX5jcV4Njl6zOJIL+h0cv2pu9SzyrgH1m8vh2TdMfs+qhXPTXeKbftzsLM1fADTd/rYxU0cbCYuZLQw85hq/KIQG1adTT3uqHOsnuaZ/UbxNR/aQyh0Py3QqdsCzdGwizbd80pp6wnCbsI/ywMbhcSw7PBvWtTnr6zOPSJA4zktPXtiTWBZ6EWm8oJWmyNg4LMgLRH/OaoCcpYi0F5BlbR+RHabmjywikTfUm/L+lye6ouTRJ3Af0fIckOiRwhgLbjHHHivq27ZHiH/Db1gmL2nuv+dAgfPbVZELgfMtSh0bk9QmaCS09cQFSvZ+/Um4am3o89v1KxPLbLYxVSN2fGB/u9QwIiofKrfIzdN5QVgH55JarV7Vr/H3rh7AfQNnURbQ6EHRtnh4B7IaQeXoW/4FIZPAJXyS6d+Jb9qZzu31fzJ09TD6Gne4GwiCLRwgj9jKHjmX3aW2S8gcDtin60bchZDV+vZQ3qDYcfQihUQm8Gl07CJ50a9Mfr6IffC/gsyBUseXLv9PLUKiHPElHuHHTuR59eXZQGCPVV+rjrrtwJ12tHP+zcQ4nMZ+pB3y6K957ey78bJfhVTGQvravAuKf2DJgLP6cxL+c1BGUbX953gTDFN55LKZ+BN80XTySpf+yo9fpBmVSMIKdldmDsJGKWmvTaRT/MRZsl0ltsI7ixFdgflaZj1G/qC9S44+MTgWnoNWyTfoecDF27rK7vK67q3qenUtODjDOJaIgL1n++QH9fZ285MOmoQfZWnB+llQ/NjTz25MinEb9GUbLb5y/AC4UFU8VUQj6O4cxu/gjyY6rfU7Ul++L3YET+iDjWujdtR1HexTVKYE+vOUk/YftlDmQjhgHhbt5Z/vOna4E0Shi0YvBqNBimeWVxzx7HYLoa9qSNJpSvOBUyeUB1sNIWacdNLBgZmj9zAXNjo/5P7s0SW9RVLbf5ie8&opt=sFWVJBQ0UpWKCtmNNk1UDz8QLsS+iRPqjfVHadcn+O+2yvfy2OGWhXW7nxOF/FH/aP+mjeRC+KjTusQ9N5Q+GldbXLDt36qsJSoh7E7nscA=",
+      "can_download": true,
+      "tags": [
+        "مستند",
+        "رسانه",
+        "سینما حقیقت",
+        "جشنواره",
+        "سینما"
+      ],
+      "tags_str": "مستند,رسانه,سینما حقیقت,جشنواره,سینما",
+      "tags_fa": [],
+      "frame_src": "https://www.aparat.com/video/video/embed/videohash/psypuuy/vt/frame",
+      "category": {
+        "name": "فرهنگ و هنر",
+        "name_en": "art",
+        "id": "17"
+      },
+      "360d": "no",
+      "process": "done",
+      "video_pass": "",
+      "comment_enable": "approve",
+      "playeradvertcornel": "",
+      "autoplay": true,
+      "official": "yes",
+      "extra_data": null,
+      "link_oembed": {
+        "json": "https://www.aparat.com/oembed?url=https://www.aparat.com/api/fa/v1/v/psypuuy&format=json",
+        "xml": "https://www.aparat.com/oembed?url=https://www.aparat.com/api/fa/v1/v/psypuuy&format=xml"
+      },
+      "content_type": "video",
+      "file_hash": "c90b9019c8f93eb9a0b71437ed78b020",
+      "isCompany": false,
+      "isAbroad": true,
+      "linkDspDiscovery": "https://dsp.aparat.com/v1/dsp/bid?ads_type=preroll&channel=18560224&channel_username=AknoonMagazine&provider=0&location=abroad&cat_id=IAB1_3&device_type=desktop&pos_type=discovery&posTypeCnt%5Bdiscovery%5D=1&client_type=app&referer=one&get_ids_v=v4&tags_dsp_index=0%2C1&os_device_type=site&keywords=مستند&keywords=رسانه&keywords=سینما حقیقت&keywords=جشنواره&keywords=سینما&keywords=رسانه و فرهنگ&keywords=سینمای مستند&keywords=عبدالحسین بدرلو&keywords=پادکست مجلۀ اکنون",
+      "previewDspDiscovery": null,
+      "kids_friendly": "yes",
+      "userOptMessage": null,
+      "userOptMessageCode": null,
+      "owner_username": "AknoonMagazine",
+      "bandwidth_text": "",
+      "max_width": "1920",
+      "max_height": "1080",
+      "is_reportable": false,
+      "has_iframe_ad": false,
+      "show_logo_watermark": true,
+      "meta_description": "پادکست مجلۀ اکنون\nقسمت ۱۲۲: سینمای مستند (همراه با عبدالحسین بدرلو)\n\nدر صدوبیست&zwnj;ودومین قسمت از پادکست مجلۀ اکنون، یاسر فریادرس، سردبیر مجله و میزبان این برنامه با عبدالحسین بدرلو، مدیر گروه مستند روایت فتح، به بهانۀ برگزاری بیستمین جشنوارۀ بین&zwnj;المللی فیلم مستند ایران &laquo;سینماحقیقت&raquo;، دربارۀ دیده شدن در سینمای مستند با یکدیگر گفت&zwnj;وگو می&zwnj;کنند.\n\nاکنون: مجلۀ مطالعات رسانه\n\nپایگاه&zwnj;های اینترنتی مجلۀ اکنون:\ntakl.ink/aknoon",
+      "meta_title": "پادکست مجلۀ اکنون - قسمت ۱۲۲: سینمای مستند (همراه با عبدالحسین بدرلو)",
+      "playeradvert_arr": {
+        "type": "video",
+        "link": "",
+        "linkVast": "https://plus.sabavision.com/video/site/acc41016-7df1-4275-b1ac-134681db3662/10393-Z080?duration=2487&categories=iab1&vid=74655634&tchannel=18560224&displaymanager=app&userid=18560224&interface=imaApp&midroll=497&midroll=994&midroll=1491&midroll=1988&keywords=مستند&keywords=رسانه&keywords=سینما حقیقت&keywords=جشنواره&keywords=سینما&keywords=رسانه و فرهنگ&keywords=سینمای مستند&keywords=عبدالحسین بدرلو&keywords=پادکست مجلۀ اکنون",
+        "pauseAd": "https://plus.sabavision.com/site/edf0f4c1-788f-44d3-bca7-b1da21f66a75/ALL?zones=3146-Z264&interface=imaApp",
+        "boostAd": null,
+        "syncReplaceAd": "https://plus.sabavision.com/site/edf0f4c1-788f-44d3-bca7-b1da21f66a75/ALL?zones=3679-Z436&categories=art&interface=imaApp&duration=2487"
+      },
+      "playListAllLink": "/api/fa/v1/login?afterlogin=addtoplaylist&uid=psypuuy",
+      "playListAllLinkStatus": "login",
+      "playListCreateLink": "https://www.aparat.com/api/fa/v1/video/playlist/add/videohash/psypuuy/pid/-1/tty/1796998200/hash/a0edf63e5a2efbef6407612d65da625df2910ccc",
+      "video_cnt": "265",
+      "share": {
+        "status": "login",
+        "link": null
+      },
+      "hls": {
+        "enable": true,
+        "link": "https://www.aparat.com/external/chelsea/manifest.m3u8?q=fyTcX5jcV4Njl6zOJIL+h0cv2pu9SzyrgH1m8vh2TdMfs+qhXPTXeKbftzsLM1fADTd/rYxU0cbCYuZLQw85hq/KIQG1adTT3uqHOsnuaZ/UbxNR/aQyh0Py3QqdsCzdGwizbd80pp6wnCbsI/ywMbhcSw7PBvWtTnr6zOPSJA4zktPXtiTWBZ6EWm8oJWmyNg4LMgLRH/OaoCcpYi0F5BlbR+RHabmjywikTfUm/L+lye6ouTRJ3Af0fIckOiRwhgLbjHHHivq27ZHiH/Db1gmL2nuv+dAgfPbVZELgfMtSh0bk9QmaCS09cQFSvZ+/Um4am3o89v1KxPLbLYxVSN2fGB/u9QwIiofKrfIzdN5QVgH55JarV7Vr/H3rh7AfQNnURbQ6EHRtnh4B7IaQeXoW/4FIZPAJXyS6d+Jb9qZzu31fzJ09TD6Gne4GwiCLRwgj9jKHjmX3aW2S8gcDtin60bchZDV+vZQ3qDYcfQihUQm8Gl07CJ50a9Mfr6IffC/gsyBUseXLv9PLUKiHPElHuHHTuR59eXZQGCPVV+rjrrtwJ12tHP+zcQ4nMZ+pB3y6K957ey78bJfhVTGQvravAuKf2DJgLP6cxL+c1BGUbX953gTDFN55LKZ+BN80XTySpf+yo9fpBmVSMIKdldmDsJGKWmvTaRT/MRZsl0ltsI7ixFdgflaZj1G/qC9S44+MTgWnoNWyTfoecDF27rK7vK67q3qenUtODjDOJaIgL1n++QH9fZ285MOmoQfZWnB+llQ/NjTz25MinEb9GUbLb5y/AC4UFU8VUQj6O4cxu/gjyY6rfU7Ul++L3YET+iDjWujdtR1HexTVKYE+vOUk/YftlDmQjhgHhbt5Z/vOna4E0Shi0YvBqNBimeWVxzx7HYLoa9qSNJpSvOBUyeUB1sNIWacdNLBgZmj9zAXNjo/5P7s0SW9RVLbf5ie8&opt=sFWVJBQ0UpWKCtmNNk1UDz8QLsS+iRPqjfVHadcn+O+2yvfy2OGWhXW7nxOF/FH/aP+mjeRC+KjTusQ9N5Q+GldbXLDt36qsJSoh7E7nscA="
+      },
+      "reportCategory": [
+        {
+          "reason_id": 45,
+          "text": "اخبار جعلی"
+        },
+        {
+          "reason_id": 24,
+          "text": "ملاحظات امنیت ملی یا ضد تروریسم"
+        },
+        {
+          "reason_id": 25,
+          "text": "پوشش نامناسب"
+        },
+        {
+          "reason_id": 26,
+          "text": "محتوای تحریک آمیز جنسی"
+        },
+        {
+          "reason_id": 27,
+          "text": "توهین به قومیت ها / محتوای نژادپرستی"
+        },
+        {
+          "reason_id": 28,
+          "text": "توهین به اقلیت های مذهبی"
+        },
+        {
+          "reason_id": 29,
+          "text": "اهانت به مقامات سیاسی"
+        },
+        {
+          "reason_id": 30,
+          "text": "داشتن محتوای خشن یا زننده"
+        },
+        {
+          "reason_id": 31,
+          "text": "تهمت و افترا"
+        },
+        {
+          "reason_id": 32,
+          "text": "فعالیت‌های آسیب‌زا یا خطرناک"
+        },
+        {
+          "reason_id": 33,
+          "text": "نفرت پراکنی، ارعاب و تهدید"
+        },
+        {
+          "reason_id": 34,
+          "text": "کودک آزاری"
+        },
+        {
+          "reason_id": 35,
+          "text": "محتوای نامناسب برای کودکان"
+        },
+        {
+          "reason_id": 36,
+          "text": "رفتار تقلیدی یا ضد اجتماعی"
+        },
+        {
+          "reason_id": 37,
+          "text": "داشتن محتوای گمراه کننده"
+        },
+        {
+          "reason_id": 38,
+          "text": " مغایرت داشتن با شئونات یا قوانین کشور "
+        },
+        {
+          "reason_id": 39,
+          "text": "مغایرت داشتن تیتر و توضیح با محتوای ویدیو"
+        },
+        {
+          "reason_id": 40,
+          "text": "عدم رعایت حریم خصوصی افراد"
+        },
+        {
+          "reason_id": 41,
+          "text": "عدم رعایت حق نشر"
+        },
+        {
+          "reason_id": 42,
+          "text": "استفاده تبلیغاتی غیرمجاز"
+        },
+        {
+          "reason_id": 43,
+          "text": "مشکل فنی صدا یا تصویر"
+        },
+        {
+          "reason_id": 44,
+          "text": "سایر موارد"
+        }
+      ],
+      "comment_cnt": "0",
+      "comment_cnt_non_formatted": "0",
+      "badge": "normal",
+      "commentSendLink": "https://www.aparat.com/api/fa/v1/video/comment/new/videohash/psypuuy/tty/1796998200/hash/266ee3e7a93ee11e48ea5b14408c9d3088d9e433",
+      "isIncome": true,
+      "income_type": "producer",
+      "annotation": {
+        "duration": 20,
+        "start_time": 80
+      },
+      "playerOption": {
+        "stats": {
+          "statUrl": "https://www.aparat.com/external/visitpost/uid/0/vid/74655634/dt/mobile/ip/761112634/prv/none/afcn/179699809816228/pid/18560224/pt/none/it/producer/ts/direct/plid/0/cid/17/dur/2487/emb/0/vt/video/af/none/fol/0/key/a766bf85c1286c924a70d5a85425565d"
+        }
+      },
+      "link_pixel_sabavision": "https://plus.sabavision.com/pixel/aparat/pixel.jpg?pid=prm74655634&keywords=سینما&keywords=مستند&keywords=رسانه و فرهنگ&keywords=سینمای مستند&keywords=عبدالحسین بدرلو&keywords=پادکست مجلۀ اکنون&rand=146057",
+      "is_full_processed": true
+    },
+    "relationships": {
+      "Channel": {
+        "data": {
+          "type": "channel",
+          "id": "18560224"
+        }
+      },
+      "Like": {
+        "data": {
+          "type": "Like",
+          "id": 74655634
+        }
+      },
+      "annotation": {
+        "data": {
+          "type": "Annotation",
+          "id": "74655634"
+        }
+      }
+    }
+  },
+  "included": [
+    {
+      "type": "channel",
+      "id": "18560224",
+      "attributes": {
+        "id": "18560224",
+        "username": "AknoonMagazine",
+        "brand_priority": "88888",
+        "caption": null,
+        "avatar": "https://static.cdn.asset.aparat.com/profile-photo/18560224-572268-m.jpg",
+        "name": "اکنون | Aknoon",
+        "displayName": "اکنون | Aknoon",
+        "follower_cnt": "2.7 هزار",
+        "priority": "brand",
+        "priority_type": "brand",
+        "link": "/AknoonMagazine",
+        "pic": "yes",
+        "income_type": null,
+        "sdate": null,
+        "message_cnt": null
+      },
+      "relationships": {
+        "follow": {
+          "data": {
+            "type": "Follow",
+            "id": 18560224
+          }
+        }
+      }
+    },
+    {
+      "type": "Follow",
+      "id": 18560224,
+      "attributes": {
+        "link": "https://www.aparat.com/api/fa/v1/login?afterlogin=follow&userid=18560224&visited_name=اکنون | Aknoon&uid=psypuuy",
+        "link_toggle_push_follow": null,
+        "push_follow_status": null,
+        "status": "login",
+        "userid": 18560224,
+        "follower_cnt": "0 "
+      }
+    },
+    {
+      "type": "Like",
+      "id": 74655634,
+      "attributes": {
+        "link": "https://www.aparat.com/api/fa/v1/video/like/add/videoid/74655634/code3/761112634/sender_id/0/videohash/psypuuy/tty/1796998200/hash/eb0f432ddab9206f00ae8740cb8d6ed327b885da",
+        "cnt": "11",
+        "status": "unlike"
+      }
+    },
+    {
+      "type": "Annotation",
+      "id": "74655634",
+      "attributes": {
+        "hour": 0,
+        "min": 1,
+        "second": 20,
+        "active": true
+      }
+    }
+  ],
+  "meta": {
+    "show_kids_friendly": null,
+    "isOperator": null,
+    "time": "2026-12-11 17:40:00",
+    "country": "NL",
+    "country_long": "Netherlands (Kingdom of the)",
+    "required_login_config": {
+      "home": true,
+      "like": true,
+      "playlist": true,
+      "watch_more_videos_player_side": false
+    },
+    "banners_collection": {
+      "banner": {
+        "title": "با آپارات موزیک هر لحظه، هرجا، پلی کن!",
+        "sub_title": "آرشیو کامل آهنگ ها و ریمیکس های جدید، همه در یک اپلیکیشن",
+        "logo": "https://static.cdn.asset.aparat.com/agf-file/music-3343.jpg",
+        "cta_title": "دانلود اپلیکیشن",
+        "cta_link": "https://aparatmusic.com/download?utm_source=aparat&utm_medium=downloadbox&utm_campaign=playkon&utm_term=harlahze-harja",
+        "cta_color": "#FF0000",
+        "type": "banner",
+        "sub_type": "aparat_music"
+      }
+    },
+    "enable_video_comment": true
+  }
+}
