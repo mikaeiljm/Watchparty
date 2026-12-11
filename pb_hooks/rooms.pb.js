@@ -10,6 +10,7 @@ routerAdd("POST", "/api/watchparty/rooms/create", (e) => {
     playing: false,
     position: 0,
     stateTimestamp: now,
+    last_activity_at: now,
   });
 
   e.app.save(room);
@@ -33,8 +34,12 @@ routerAdd("GET", "/api/watchparty/rooms/{roomId}", (e) => {
     return e.json(404, { error: "Room not found." });
   }
 
+  const lastActivityAt = Number(room.get("last_activity_at")) || 0;
+  const active = Date.now() - lastActivityAt < 24 * 60 * 60 * 1000;
+
   return e.json(200, {
     roomId: room.id,
+    active: active,
     originalVideoUrl: room.get("originalVideoUrl") || "",
     playing: room.getBool("playing"),
     position: Number(room.get("position")) || 0,
@@ -126,6 +131,7 @@ routerAdd("POST", "/api/watchparty/rooms/{roomId}/command", (e) => {
   }
 
   room.set("stateTimestamp", now);
+  room.set("last_activity_at", now);
   e.app.save(room);
 
   const state = stateForRoom(room);
