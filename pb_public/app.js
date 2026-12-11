@@ -163,6 +163,9 @@ function playHls(url, loadId) {
   instance.on(Hls.Events.MANIFEST_PARSED, () => {
     if (loadId === videoLoadSequence && hls === instance) showHlsLevels(instance.levels);
   });
+  instance.on(Hls.Events.LEVELS_UPDATED, () => {
+    if (loadId === videoLoadSequence && hls === instance) showHlsLevels(instance.levels);
+  });
   instance.on(Hls.Events.ERROR, (_event, data) => {
     if (!data.fatal || loadId !== videoLoadSequence || hls !== instance) return;
     hlsFailureShown = true;
@@ -925,7 +928,10 @@ function updateFullscreenButton() {
 fullscreenButton.addEventListener('click', async () => {
   try {
     if (document.fullscreenElement === videoStage) await document.exitFullscreen();
-    else if (videoStage.requestFullscreen) await videoStage.requestFullscreen();
+    else if (videoStage.requestFullscreen) {
+      await videoStage.requestFullscreen();
+      await lockLandscapeIfFullscreen();
+    }
     else if (video.webkitEnterFullscreen) video.webkitEnterFullscreen();
     else showRoomStatus('Fullscreen is not supported by this browser.');
   } catch (error) {
@@ -933,15 +939,21 @@ fullscreenButton.addEventListener('click', async () => {
   }
 });
 document.addEventListener('fullscreenchange', updateFullscreenButton);
-document.addEventListener('fullscreenchange', async () => {
+async function lockLandscapeIfFullscreen() {
+  if (document.fullscreenElement !== videoStage) return;
   const orientation = screen.orientation;
-  if (!orientation?.lock) return;
-  try {
-    if (document.fullscreenElement === videoStage) await orientation.lock('landscape');
-    else orientation.unlock?.();
-  } catch {
-    // Orientation locking is optional and commonly rejected on unsupported devices.
+  if (!orientation?.lock) {
+    showRoomStatus('Fullscreen started. Automatic landscape rotation is not supported by this browser.');
+    return;
   }
+  try {
+    await orientation.lock('landscape');
+  } catch (error) {
+    showRoomStatus(`Fullscreen started, but automatic landscape rotation was blocked: ${error.message}`);
+  }
+}
+document.addEventListener('fullscreenchange', () => {
+  if (document.fullscreenElement !== videoStage) screen.orientation?.unlock?.();
 });
 deleteRoomButton.addEventListener('click', deleteRoom);
 joinRoomButton.addEventListener('click', () => {
