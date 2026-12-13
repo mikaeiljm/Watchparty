@@ -20,7 +20,8 @@ extract streams from arbitrary web pages.
 - A modern browser with HLS support. The frontend loads `hls.js` from jsDelivr,
   so the browser also needs access to that CDN.
 - Network access to Aparat when using Aparat page links.
-- No Node.js, npm, or `node_modules` are required.
+- No npm packages or `node_modules` are required. Node.js 18+ is needed only to
+  run the API tests; the application itself does not depend on Node.
 
 ## Run
 
@@ -47,6 +48,25 @@ migrations manually instead:
 ./pocketbase migrate up
 ```
 
+## Tests
+
+The API tests use Node's built-in `node:test` runner and have no npm
+dependencies. Keep the PocketBase 0.43.0 binary at `./pocketbase`, then run from
+the repository root:
+
+```sh
+node --test tests/
+```
+
+The suite starts a real PocketBase on a free port with a temporary `--dir` and
+passes `--hooksDir`, `--migrationsDir`, and `--publicDir`. It stops the server
+and deletes the temporary directory when finished. The tests only exercise local
+API routes; invalid resolver cases do not contact Aparat or any other external
+service.
+
+For browser playback, sync, fullscreen, and leaving-room checks, see
+[`docs/manual-test.md`](docs/manual-test.md).
+
 ## Folder structure
 
 ```text
@@ -54,12 +74,16 @@ pb_public/            Frontend served by PocketBase (HTML, CSS, browser JS)
 pb_hooks/
   resolve.pb.js       Generic resolver route: GET /api/watchparty/resolve
   rooms.pb.js         Room API and realtime subscription rules
+  cleanup.pb.js       Hourly cleanup and per-minute stale-playback cron jobs
   providers/
     aparat.js         Aparat URL parsing and Aparat API resolution
 pb_migrations/        Collection migrations for rooms and presence
 pb_data/              PocketBase runtime data (ignored by Git, created on first run)
+tests/
+  api.test.js         Node API tests (start a temporary PocketBase)
 docs/
   sample.json         Captured example of an Aparat video-info API response
+  manual-test.md      Two-browser manual checklist
 pocketbase            PocketBase 0.43.0 executable (ignored by Git, not committed)
 ```
 

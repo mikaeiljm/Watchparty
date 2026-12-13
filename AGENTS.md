@@ -1,8 +1,9 @@
 # AGENTS.md
 
 ## Project shape
-- PocketBase 0.43.0 app with no Node/npm build, test, lint, or typecheck tooling. Do not reintroduce `package.json` or `node_modules`.
+- PocketBase 0.43.0 app with no npm build/lint/typecheck tooling. API tests use Node's built-in `node:test`; do not reintroduce `package.json` or `node_modules`.
 - `pb_public/` is the static frontend, `pb_hooks/` holds custom routes/hooks, `pb_migrations/` holds schema migrations, and `pb_data/` is ignored runtime state.
+- `tests/` holds Node `node:test` API tests; `docs/manual-test.md` is the two-browser checklist. Node is development-only.
 - `./pocketbase` is expected at the repo root and is gitignored. Keep the version at 0.43.0 unless explicitly upgrading.
 - Keep UI/README branding generic ("Watch Party"); mention Aparat only as a supported source/provider or in Aparat-specific errors.
 
@@ -10,12 +11,13 @@
 - Run from the repo root so PocketBase finds `pb_public/`, `pb_hooks/`, and `pb_data/`.
 - `./pocketbase serve` serves the app at <http://127.0.0.1:8090>; use `--http 127.0.0.1:8091` if the port is busy.
 - `serve` applies migrations automatically; `./pocketbase migrate up` applies them manually.
-- There are no test/lint scripts. Smoke-test with a running server:
+- Run API tests with `node --test tests/` (Node 18+). The suite starts its own PocketBase on a free port with a temporary `--dir` plus explicit `--hooksDir`, `--migrationsDir`, and `--publicDir`, then stops it and removes the temp dir. It requires `./pocketbase` and must not depend on Aparat or network access.
+- Smoke-test with a running server:
   - `curl -s http://127.0.0.1:8090/api/health`
   - `curl -s http://127.0.0.1:8090/api/watchparty/rooms`
   - `curl -s 'http://127.0.0.1:8090/api/watchparty/resolve?url=not-a-url'` → `400` JSON.
 - Unknown paths fall through to `pb_public/index.html` with `200` HTML. Verify API routes by body/content type, not status alone.
-- `node --check <file>` can syntax-check JS if Node is installed; Node is not a project dependency.
+- `node --check <file>` can syntax-check JS. Node is not a runtime dependency.
 
 ## PocketBase hook gotchas
 - A file must end in `.pb.js` to be auto-loaded as a hook. Plain `.js` helper modules such as `pb_hooks/providers/aparat.js` must be loaded with `require(`${__hooks}/...`)`.
