@@ -23,6 +23,7 @@
 - `pb_hooks/resolve.pb.js` owns the generic `GET /api/watchparty/resolve` route. Aparat-specific parsing and API logic belong in `pb_hooks/providers/aparat.js`.
 - Supported sources are only direct HTTP(S) `.mp4`, `.webm`, `.mkv`, `.m3u8` links and Aparat `/v/HASH` page links. Do not add YouTube or other extractors unless explicitly requested.
 - `pb_hooks/rooms.pb.js` owns rooms and realtime sync. Preserve host-token checks, the `watchparty-room-<roomId>` topic, the 5s host heartbeat, 10s guest presence, and >1.5s drift correction.
+- `pb_hooks/cleanup.pb.js` owns both cron jobs: hourly `watchparty-cleanup` deletes presence older than 5 minutes and rooms idle for over 24 hours (plus their presence); per-minute `watchparty-stale-playback` flips `playing` to false when `stateTimestamp` is over 60 seconds old and broadcasts the state. Cron handlers are isolated too; keep the work inside the callback and use `$app` there.
 
 ## Data and migrations
 - Do not edit already-applied migrations; add a new timestamped file in `pb_migrations/` instead.

@@ -142,10 +142,11 @@ the custom routes in `pb_hooks/rooms.pb.js`.
 - **Public room list:** `GET /api/watchparty/rooms` is unauthenticated and lists
   active rooms, including their IDs, names, last activity, and online count.
   Anyone who can reach the server can discover and join listed rooms.
-- **No cleanup of old rooms:** there is no automatic deletion or archival of
-  inactive rooms. Rooms idle for more than 24 hours disappear from the list, but
-  their records remain in `pb_data` until the host deletes them. The app also has
-  no scheduled job to purge old presence records.
+- **Cleanup runs hourly, not immediately:** `pb_hooks/cleanup.pb.js` deletes
+  presence records with `lastSeenAt` older than 5 minutes and rooms with
+  `last_activity_at` older than 24 hours, together with their presence records.
+  Because the job runs once an hour, stale records can remain until the next
+  hourly run, and deleted rooms cannot be recovered.
 - **No app-level rate limiting:** the custom routes do not add rate limits or
   quotas for room creation, resolver requests, commands, or presence updates.
 - **Limited source support:** only direct media links and Aparat page links are

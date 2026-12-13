@@ -1114,6 +1114,25 @@ guestMute.addEventListener('click', () => {
   guestMute.textContent = video.muted ? 'Unmute' : 'Mute';
 });
 
+window.addEventListener('pagehide', () => {
+  if (!roomJoined || !isRoomHost || !roomHostToken || !currentOriginalUrl) return;
+  const command = {
+    action: 'pause',
+    hostToken: roomHostToken,
+    position: Number(video.currentTime) || 0,
+  };
+  try {
+    fetch(`/api/watchparty/rooms/${encodeURIComponent(roomId)}/command`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(command),
+      keepalive: true,
+    }).catch(() => {});
+  } catch {
+    // The page is unloading; there is nothing else to do if the request cannot start.
+  }
+});
+
 window.addEventListener('beforeunload', () => {
   if (roomEventSource) roomEventSource.close();
   clearInterval(hostHeartbeat);
