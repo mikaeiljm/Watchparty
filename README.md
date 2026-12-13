@@ -1,39 +1,148 @@
-# Aparat Watch Party Proof of Concept
+# Aparat Watch Party (PocketBase)
 
-This project now includes a PocketBase version alongside the original Node/Express version. The original Node files are intentionally still present; use the PocketBase command below to run the new version.
+A small proof-of-concept watch-party app for Aparat videos. PocketBase serves the
+static frontend, exposes custom API routes, and provides realtime room updates.
+The server resolves Aparat video information, but video playback is requested
+directly from Aparat or the provided media URL by each viewer's browser. The
+server does not fetch, proxy, download, or store video content.
 
-## Run with PocketBase
+## Requirements
 
-The included executable is PocketBase 0.43.0. From this directory:
+- **PocketBase 0.43.0**. The binary is not included; download it separately from
+  the [official PocketBase releases](https://github.com/pocketbase/pocketbase/releases/tag/v0.43.0).
+- A modern browser with HLS support. The frontend loads `hls.js` from jsDelivr,
+  so the browser also needs access to that CDN.
+- Network access to Aparat for video lookups and playback.
+- No Node.js, npm, or `node_modules` are required.
+
+## Run
+
+Place the PocketBase 0.43.0 executable in this directory as `./pocketbase`, then
+start it from the repository root:
 
 ```sh
 ./pocketbase serve
 ```
 
-Open <http://127.0.0.1:8090>. If another process is already using that port, start PocketBase on another one:
+Open <http://127.0.0.1:8090>.
+
+If port 8090 is already in use, choose another port:
 
 ```sh
 ./pocketbase serve --http 127.0.0.1:8091
 ```
 
-PocketBase serves the frontend from `pb_public`, loads custom routes from `pb_hooks`, and applies this project's migrations from `pb_migrations`. Runtime data and generated JSVM declarations are in this project's `pb_data` directory, which is ignored by Git.
+PocketBase serves `pb_public/`, loads `pb_hooks/`, and applies migrations from
+`pb_migrations/` automatically. Runtime data is written to `pb_data/`. To apply
+migrations manually instead:
 
-The resolver calls Aparat's video-info API with PocketBase's `$http.send`, using the newer endpoint first and the legacy endpoint as fallback. It returns HLS when enabled, or the MP4 quality links when HLS is unavailable. Each room member resolves the original video URL in their own browser, so quality remains a viewer-local choice. Direct `.mp4`, `.webm`, `.mkv`, and `.m3u8` URLs also go straight to the browser. The server does not fetch, proxy, download, or store video content or direct links.
+```sh
+./pocketbase migrate up
+```
 
-The Aparat resolver route is `GET /api/watchparty/aparat?url=...`. Quality selection is per browser viewer. Unsupported MKV playback displays a Persian error, and an HTTP media URL on an HTTPS page is rejected with a mixed-content explanation.
+## Folder structure
 
-## Watch-party rooms
+```text
+pb_public/       Frontend served by PocketBase (HTML, CSS, browser JS)
+pb_hooks/        PocketBase JSVM routes (Aparat resolver and room API)
+pb_migrations/   Collection migrations for rooms and presence
+pb_data/         PocketBase runtime data (ignored by Git, created on first run)
+docs/            Reference material, including an example Aparat API response
+pocketbase      PocketBase 0.43.0 executable (ignored by Git, not committed)
+```
 
-On the PocketBase version, select **Create room** to create a room and a private host token. The token is stored in the host browser's localStorage and is not included in the share link or room updates. Guests open the share link and select **ورود به اتاق** before joining.
+## Using the app
 
-The `watch_rooms` collection is created by `pb_migrations/1797000200_create_watch_rooms.js`; all collection API rules are locked. Room state reads and host commands use custom routes in `pb_hooks/rooms.pb.js`. Guests receive state updates on a room-specific PocketBase realtime topic. Only requests with the room's host token can set its video URL or change playback state. Host heartbeats are sent every five seconds; guests use a server-clock offset and seek only when their playback differs by more than 1.5 seconds.
+1. From the lobby, optionally enter a room name (up to 80 characters) and select
+   **Create room**. The host receives a share link.
+2. As host, enter an Aparat video URL in `/v/HASH` form, or a direct HTTP(S)
+   media URL ending in `.mp4`, `.webm`, `.mkv`, or `.m3u8`.
+3. Share the room link (`?room=<roomId>`) with guests. Guests open the link and
+   select **ورود به اتاق** to join.
+4. The host controls play, pause, seek, and video changes. Guests follow the
+   host's playback and can choose their own quality and volume.
 
-PocketBase applies the migration automatically when serving, or it can be applied manually with `./pocketbase migrate up`.
+For Aparat URLs, the frontend calls `GET /api/watchparty/aparat?url=...`. The
+resolver tries Aparat's newer video-info endpoint first and the legacy endpoint
+as a fallback. It returns HLS when enabled, otherwise the available MP4 qualities.
+Direct media URLs go straight to the browser without resolving.
 
-## Original Node version
+## How room sync works
 
-The earlier Express implementation remains in `server.js` and `public/`; it can still be started with `npm install` and `npm start`. The PocketBase frontend is a separate copy in `pb_public`, so changes to either version do not overwrite the other.
+### Rooms and host access
 
-## JSVM API reference
+- `POST /api/watchparty/rooms/create` creates a room with an optional name and
+  generates a random 48-character host token. Only the SHA-256 hash of the token
+  is stored in the `watch_rooms` record.
+- The plaintext host token is returned once to the creating browser, which keeps
+  it in `localStorage` under `watch-party-host:<roomId>`. It is not included in
+  the share link or in room state responses.
+- Host-only routes require the token: `POST /api/watchparty/rooms/{roomId}/command`
+  and `POST /api/watchparty/rooms/{roomId}/delete`. Requests without the matching
+  token are rejected.
+- Guests open `?room=<roomId>`, preview the room state, and join. They cannot
+  control playback; guest video controls are disabled and commands without the
+  host token are rejected by the server.
 
-The installed binary generated `pb_data/types.d.ts` for PocketBase 0.43.0. That file was used to verify routing, migration, request/response, hashing, and realtime bindings. The hook keeps route helpers inside each handler because PocketBase serializes handlers into isolated JSVM contexts. See the [PocketBase migration docs](https://pocketbase.io/docs/js-migrations/), [routing docs](https://pocketbase.io/docs/js-routing/), [HTTP request docs](https://pocketbase.io/docs/js-sending-http-requests/), and [JSVM overview](https://pocketbase.io/docs/js-overview/).
+### State updates and realtime
+
+- `GET /api/watchparty/rooms/{roomId}` returns the room's original video URL,
+  playing state, position, `stateTimestamp`, and current `serverNow`.
+- Host commands are sent to `POST /api/watchparty/rooms/{roomId}/command` with
+  actions `setVideo`, `play`, `pause`, `seek`, or `heartbeat`.
+- After a valid command, the server saves the new state and broadcasts it on the
+  PocketBase realtime topic `watchparty-room-<roomId>`.
+- Guests subscribe to that topic through PocketBase's `/api/realtime` endpoint.
+  The hook only permits subscriptions to room topics that belong to an existing
+  room.
+- When a room is deleted, the server also broadcasts a `deleted` event so
+  connected guests leave the room view.
+
+### Playback drift and presence
+
+- While a video is loaded, the host sends a heartbeat every 5 seconds with its
+  current position and playing state.
+- Guests estimate the room clock using the server's `serverNow` value and the
+  request timing. When playing, the expected position is the saved position plus
+  elapsed time. A guest seeks only when its current position differs from the
+  expected position by more than 1.5 seconds, and mirrors the host's play/pause
+  state.
+- Each joined browser sends a presence heartbeat every 10 seconds.
+  `POST /api/watchparty/rooms/{roomId}/presence` updates `last_activity_at` and
+  the participant's `lastSeenAt`.
+- The active-room list counts a participant as online when `lastSeenAt` is within
+  the last 30 seconds.
+- `GET /api/watchparty/rooms` lists rooms whose `last_activity_at` is within the
+  last 24 hours, newest activity first. The default page size is 20, the maximum
+  is 50, and `offset` is capped at 10000.
+- `POST /api/watchparty/rooms/{roomId}/leave` removes the caller's presence and
+  is idempotent. Deleting a room removes its presence records and the room itself.
+
+### Authorization model
+
+The `watch_rooms` and `watch_room_presence` collections have all collection API
+rules locked. Clients cannot read or write them directly; all access goes through
+the custom routes in `pb_hooks/rooms.pb.js`.
+
+## Known limitations
+
+- **Public room list:** `GET /api/watchparty/rooms` is unauthenticated and lists
+  active rooms, including their IDs, names, last activity, and online count.
+  Anyone who can reach the server can discover and join listed rooms.
+- **No cleanup of old rooms:** there is no automatic deletion or archival of
+  inactive rooms. Rooms idle for more than 24 hours disappear from the list, but
+  their records remain in `pb_data` until the host deletes them. The app also has
+  no scheduled job to purge old presence records.
+- **No app-level rate limiting:** the custom routes do not add rate limits or
+  quotas for room creation, Aparat lookups, commands, or presence updates.
+- **No video proxy:** playback goes directly from the browser to Aparat or the
+  provided media host, so CORS, referrer, mixed-content, and codec restrictions
+  are handled by the browser. In particular, an HTTP media URL on an HTTPS page
+  is rejected, and MKV playback depends on browser/OS codec support.
+- **No user accounts or passwords:** host access is based only on the host token,
+  and rooms are not password-protected.
+
+## Reference data
+
+`docs/sample.json` is an example Aparat video-info response kept for reference
+when working on the resolver. It is not loaded by the application at runtime.
