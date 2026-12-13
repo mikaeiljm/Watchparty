@@ -118,8 +118,11 @@ routerAdd("POST", "/api/watchparty/rooms/{roomId}/presence", (e) => {
     }
   }
 
-  room.set("last_activity_at", now);
-  e.app.save(room);
+  const lastActivityAt = Number(room.get("last_activity_at")) || 0;
+  if (now - lastActivityAt > 60 * 1000) {
+    room.set("last_activity_at", now);
+    e.app.save(room);
+  }
   return e.json(200, { ok: true });
 });
 

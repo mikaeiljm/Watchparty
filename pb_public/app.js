@@ -235,7 +235,7 @@ async function requestJson(path, options = {}) {
 }
 
 async function refreshRoomList() {
-  if (roomListRequestInProgress) return;
+  if (roomJoined || document.hidden || roomListRequestInProgress) return;
   roomListRequestInProgress = true;
   refreshRoomsButton.disabled = true;
   roomListStatus.textContent = roomList.children.length ? 'Refreshing active rooms…' : 'Loading active rooms…';
@@ -1119,6 +1119,10 @@ window.addEventListener('beforeunload', () => {
   clearInterval(hostHeartbeat);
   clearInterval(roomPresenceHeartbeat);
   clearInterval(roomListRefreshTimer);
+});
+
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) refreshRoomList();
 });
 
 refreshRoomList();
