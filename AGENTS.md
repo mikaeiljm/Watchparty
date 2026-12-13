@@ -2,7 +2,8 @@
 
 ## Project shape
 - PocketBase 0.43.0 app with no npm build/lint/typecheck tooling. API tests use Node's built-in `node:test`; do not reintroduce `package.json` or `node_modules`.
-- `pb_public/` is the static frontend, `pb_hooks/` holds custom routes/hooks, `pb_migrations/` holds schema migrations, and `pb_data/` is ignored runtime state.
+- `pb_public/` is the static frontend; it uses native ES modules under `pb_public/js/` with `main.js` as the entry point. No bundler, framework, or npm packages. Keep shared mutable state in `pb_public/js/state.js` and avoid circular imports.
+- `pb_hooks/` holds custom routes/hooks, `pb_migrations/` holds schema migrations, and `pb_data/` is ignored runtime state.
 - `tests/` holds Node `node:test` API tests; `docs/manual-test.md` is the two-browser checklist. Node is development-only.
 - `./pocketbase` is expected at the repo root and is gitignored. Keep the version at 0.43.0 unless explicitly upgrading.
 - Keep UI/README branding generic ("Watch Party"); mention Aparat only as a supported source/provider or in Aparat-specific errors.

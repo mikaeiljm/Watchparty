@@ -70,7 +70,20 @@ For browser playback, sync, fullscreen, and leaving-room checks, see
 ## Folder structure
 
 ```text
-pb_public/            Frontend served by PocketBase (HTML, CSS, browser JS)
+pb_public/            Frontend served by PocketBase
+  index.html          Loads /js/main.js as a native ES module
+  styles.css          Page styles
+  js/
+    main.js           Entry point and DOM/window event wiring
+    state.js          Shared mutable application state
+    dom.js            Cached element references
+    api.js            JSON request helpers
+    player.js         Source parsing, HLS/file playback, quality controls
+    sync.js           Room state application, playback sync, host commands
+    room.js           Room entry/leave/create/delete, presence, realtime
+    lobby.js          Active-room list
+    ui.js             Status text and player permissions
+    fullscreen.js     Fullscreen behavior and layout
 pb_hooks/
   resolve.pb.js       Generic resolver route: GET /api/watchparty/resolve
   rooms.pb.js         Room API and realtime subscription rules

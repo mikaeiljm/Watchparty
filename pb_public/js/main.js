@@ -1,0 +1,223 @@
+import {
+  button,
+  copyRoomLinkButton,
+  createRoomButton,
+  deleteRoomButton,
+  form,
+  guestMute,
+  guestVolume,
+  input,
+  joinRoomButton,
+  leaveRoomButton,
+  qualitySelector,
+  refreshRoomsButton,
+  roomLink,
+  video,
+} from './dom.js';
+import { state } from './state.js';
+import { showRoomStatus, showStatus } from './ui.js';
+import { describeMediaError, loadVideoUrl } from './player.js';
+import { applyRoomPlayback, sendRoomCommand } from './sync.js';
+import {
+  createRoom,
+  deleteRoom,
+  enterRoom,
+  hasRoomJoinedMarker,
+  leaveRoom,
+  prepareRoomLink,
+  restoreRoomEntryUi,
+} from './room.js';
+import { refreshRoomList, setJoinHandler } from './lobby.js';
+import { initFullscreen } from './fullscreen.js';
+
+video.addEventListener('loadedmetadata', () => {
+  if (!state.preloadedRoomState || state.roomJoined) return;
+  joinRoomButton.disabled = false;
+});
+
+video.addEventListener('error', () => {
+  if (state.hlsFailureShown || !state.activeMedia || state.activeMedia.loadId !== state.videoLoadSequence) return;
+  if (state.activeMedia.extension === 'mkv') {
+    showStatus(`پخش فایل MKV ناموفق بود. ممکن است مرورگر یا سیستم‌عامل از فرمت یا کُدک این فایل پشتیبانی نکند. خطای رسانه: ${describeMediaError()}`, true);
+    return;
+  }
+  showStatus(`Playback failed. ${describeMediaError()} The browser may block this stream because of CORS or referrer restrictions; no proxy is used.`, true);
+});
+
+qualitySelector.addEventListener('change', () => {
+  if (state.hls) {
+    state.hls.currentLevel = Number(qualitySelector.value);
+    return;
+  }
+
+  if (state.activeMedia?.kind !== 'file') return;
+  const selected = state.activeMedia.qualities?.[Number(qualitySelector.value)];
+  if (!selected) return;
+
+  const currentTime = video.currentTime;
+  const wasPlaying = !video.paused && !video.ended;
+  const extension = state.activeMedia.extension;
+  const qualities = state.activeMedia.qualities;
+  const loadId = state.activeMedia.loadId;
+  const qualityId = ++state.qualityLoadSequence;
+  if (!video.paused) state.ignoredPauseEvents += 1;
+  state.hlsFailureShown = false;
+  video.addEventListener('loadedmetadata', () => {
+    if (loadId !== state.videoLoadSequence || qualityId !== state.qualityLoadSequence) return;
+    if (Number.isFinite(currentTime)) {
+      state.ignoredSeekEvents += 1;
+      video.currentTime = Math.min(currentTime, video.duration || currentTime);
+    }
+    if (wasPlaying) {
+      state.ignoredPlayEvents += 1;
+      video.play().catch(() => { state.ignoredPlayEvents = Math.max(0, state.ignoredPlayEvents - 1); });
+    }
+  }, { once: true });
+  video.src = selected.url;
+  video.load();
+  state.activeMedia = { kind: 'file', extension, qualities, url: selected.url, loadId };
+});
+
+form.addEventListener('submit', async (event) => {
+  event.preventDefault();
+  button.disabled = true;
+  const originalUrl = input.value.trim();
+  const loadPromise = loadVideoUrl(originalUrl);
+  const loadId = state.videoLoadSequence;
+  try {
+    const loadedId = await loadPromise;
+    if (loadedId !== loadId || loadId !== state.videoLoadSequence) return;
+    if (state.isRoomHost) {
+      await sendRoomCommand('setVideo', {
+        originalVideoUrl: originalUrl,
+        position: Number(video.currentTime) || 0,
+        playing: !video.paused && !video.ended,
+      });
+    }
+  } catch (error) {
+    if (loadId === state.videoLoadSequence) showStatus(error.message || 'Unable to load this video.', true);
+  } finally {
+    if (loadId === state.videoLoadSequence) button.disabled = false;
+  }
+});
+
+createRoomButton.addEventListener('click', createRoom);
+refreshRoomsButton.addEventListener('click', refreshRoomList);
+leaveRoomButton.addEventListener('click', leaveRoom);
+
+const fullscreenResizeObserver = initFullscreen();
+
+deleteRoomButton.addEventListener('click', deleteRoom);
+joinRoomButton.addEventListener('click', () => {
+  const id = state.pendingRoomId;
+  // Start playback in the click gesture when the preview is already playing.
+  // This gives browsers the user activation needed for audible playback.
+  if (state.preloadedRoomState?.playing && video.readyState >= HTMLMediaElement.HAVE_METADATA) {
+    video.play().catch(() => {});
+  }
+  enterRoom(id);
+});
+
+copyRoomLinkButton.addEventListener('click', async () => {
+  try {
+    await navigator.clipboard.writeText(roomLink.value);
+    showRoomStatus('Room link copied.');
+  } catch {
+    roomLink.focus();
+    roomLink.select();
+    showRoomStatus('Select and copy the room link.');
+  }
+});
+
+video.addEventListener('play', () => {
+  if (state.ignoredPlayEvents > 0) {
+    state.ignoredPlayEvents -= 1;
+    return;
+  }
+  if (state.roomJoined && !state.isRoomHost) {
+    state.ignoredPauseEvents += 1;
+    video.pause();
+    if (state.latestRoomState) applyRoomPlayback(state.latestRoomState);
+    return;
+  }
+  if (state.isRoomHost && state.currentOriginalUrl) sendRoomCommand('play');
+});
+
+video.addEventListener('pause', () => {
+  if (state.ignoredPauseEvents > 0) {
+    state.ignoredPauseEvents -= 1;
+    return;
+  }
+  if (state.roomJoined && !state.isRoomHost && !video.ended) {
+    if (state.latestRoomState) applyRoomPlayback(state.latestRoomState);
+    return;
+  }
+  if (state.isRoomHost && state.currentOriginalUrl && !video.ended) sendRoomCommand('pause');
+});
+
+video.addEventListener('seeked', () => {
+  if (state.ignoredSeekEvents > 0) {
+    state.ignoredSeekEvents -= 1;
+    return;
+  }
+  if (state.roomJoined && !state.isRoomHost) {
+    if (state.latestRoomState) applyRoomPlayback(state.latestRoomState);
+    return;
+  }
+  if (state.isRoomHost && state.currentOriginalUrl) sendRoomCommand('seek');
+});
+
+guestVolume.addEventListener('input', () => {
+  video.volume = Number(guestVolume.value);
+  video.muted = video.volume === 0;
+  guestMute.textContent = video.muted ? 'Unmute' : 'Mute';
+});
+
+guestMute.addEventListener('click', () => {
+  video.muted = !video.muted;
+  guestMute.textContent = video.muted ? 'Unmute' : 'Mute';
+});
+
+window.addEventListener('pagehide', () => {
+  if (!state.roomJoined || !state.isRoomHost || !state.roomHostToken || !state.currentOriginalUrl) return;
+  const command = {
+    action: 'pause',
+    hostToken: state.roomHostToken,
+    position: Number(video.currentTime) || 0,
+  };
+  try {
+    fetch(`/api/watchparty/rooms/${encodeURIComponent(state.roomId)}/command`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(command),
+      keepalive: true,
+    }).catch(() => {});
+  } catch {
+    // The page is unloading; there is nothing else to do if the request cannot start.
+  }
+});
+
+window.addEventListener('beforeunload', () => {
+  if (state.roomEventSource) state.roomEventSource.close();
+  clearInterval(state.hostHeartbeat);
+  clearInterval(state.roomPresenceHeartbeat);
+  clearInterval(state.roomListRefreshTimer);
+});
+
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) refreshRoomList();
+});
+
+setJoinHandler(enterRoom);
+refreshRoomList();
+state.roomListRefreshTimer = setInterval(refreshRoomList, 15000);
+
+const requestedRoomId = new URLSearchParams(window.location.search).get('room');
+if (requestedRoomId) {
+  if (/^[a-z0-9]{15}$/i.test(requestedRoomId)) {
+    if (hasRoomJoinedMarker(requestedRoomId)) enterRoom(requestedRoomId);
+    else prepareRoomLink(requestedRoomId);
+  } else {
+    restoreRoomEntryUi('', '', false);
+  }
+}
