@@ -1,10 +1,17 @@
-# Aparat Watch Party (PocketBase)
+# Watch Party
 
-A small proof-of-concept watch-party app for Aparat videos. PocketBase serves the
+A small proof-of-concept watch-party app for video links. PocketBase serves the
 static frontend, exposes custom API routes, and provides realtime room updates.
-The server resolves Aparat video information, but video playback is requested
-directly from Aparat or the provided media URL by each viewer's browser. The
-server does not fetch, proxy, download, or store video content.
+Video playback is requested directly from the source by each viewer's browser;
+the server does not fetch, proxy, download, or store video content.
+
+## Supported sources
+
+- Direct HTTP(S) media links ending in `.mp4`, `.webm`, `.mkv`, or `.m3u8`.
+- Aparat page links in `/v/HASH` form, handled by the Aparat provider.
+
+Other page links, such as YouTube links, are **not supported**. The app does not
+extract streams from arbitrary web pages.
 
 ## Requirements
 
@@ -12,7 +19,7 @@ server does not fetch, proxy, download, or store video content.
   the [official PocketBase releases](https://github.com/pocketbase/pocketbase/releases/tag/v0.43.0).
 - A modern browser with HLS support. The frontend loads `hls.js` from jsDelivr,
   so the browser also needs access to that CDN.
-- Network access to Aparat for video lookups and playback.
+- Network access to Aparat when using Aparat page links.
 - No Node.js, npm, or `node_modules` are required.
 
 ## Run
@@ -43,29 +50,35 @@ migrations manually instead:
 ## Folder structure
 
 ```text
-pb_public/       Frontend served by PocketBase (HTML, CSS, browser JS)
-pb_hooks/        PocketBase JSVM routes (Aparat resolver and room API)
-pb_migrations/   Collection migrations for rooms and presence
-pb_data/         PocketBase runtime data (ignored by Git, created on first run)
-docs/            Reference material, including an example Aparat API response
-pocketbase      PocketBase 0.43.0 executable (ignored by Git, not committed)
+pb_public/            Frontend served by PocketBase (HTML, CSS, browser JS)
+pb_hooks/
+  resolve.pb.js       Generic resolver route: GET /api/watchparty/resolve
+  rooms.pb.js         Room API and realtime subscription rules
+  providers/
+    aparat.js         Aparat URL parsing and Aparat API resolution
+pb_migrations/        Collection migrations for rooms and presence
+pb_data/              PocketBase runtime data (ignored by Git, created on first run)
+docs/
+  sample.json         Captured example of an Aparat video-info API response
+pocketbase            PocketBase 0.43.0 executable (ignored by Git, not committed)
 ```
 
 ## Using the app
 
 1. From the lobby, optionally enter a room name (up to 80 characters) and select
    **Create room**. The host receives a share link.
-2. As host, enter an Aparat video URL in `/v/HASH` form, or a direct HTTP(S)
-   media URL ending in `.mp4`, `.webm`, `.mkv`, or `.m3u8`.
+2. As host, enter a direct media link or an Aparat page link.
 3. Share the room link (`?room=<roomId>`) with guests. Guests open the link and
    select **ورود به اتاق** to join.
 4. The host controls play, pause, seek, and video changes. Guests follow the
    host's playback and can choose their own quality and volume.
 
-For Aparat URLs, the frontend calls `GET /api/watchparty/aparat?url=...`. The
-resolver tries Aparat's newer video-info endpoint first and the legacy endpoint
+Direct media links are played by the browser without contacting the resolver.
+For Aparat page links, the frontend calls
+`GET /api/watchparty/resolve?url=...`; the route loads the Aparat provider. The
+provider tries Aparat's newer video-info endpoint first and the legacy endpoint
 as a fallback. It returns HLS when enabled, otherwise the available MP4 qualities.
-Direct media URLs go straight to the browser without resolving.
+The resolver currently supports Aparat page links only.
 
 ## How room sync works
 
@@ -134,7 +147,9 @@ the custom routes in `pb_hooks/rooms.pb.js`.
   their records remain in `pb_data` until the host deletes them. The app also has
   no scheduled job to purge old presence records.
 - **No app-level rate limiting:** the custom routes do not add rate limits or
-  quotas for room creation, Aparat lookups, commands, or presence updates.
+  quotas for room creation, resolver requests, commands, or presence updates.
+- **Limited source support:** only direct media links and Aparat page links are
+  supported. Other page links, including YouTube, are not resolved.
 - **No video proxy:** playback goes directly from the browser to Aparat or the
   provided media host, so CORS, referrer, mixed-content, and codec restrictions
   are handled by the browser. In particular, an HTTP media URL on an HTTPS page
@@ -144,5 +159,6 @@ the custom routes in `pb_hooks/rooms.pb.js`.
 
 ## Reference data
 
-`docs/sample.json` is an example Aparat video-info response kept for reference
-when working on the resolver. It is not loaded by the application at runtime.
+`docs/sample.json` is a captured example of an Aparat video-info API response,
+kept for reference when working on the Aparat provider. It is not loaded by the
+application at runtime.

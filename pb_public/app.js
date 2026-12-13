@@ -214,7 +214,7 @@ function directLinkFromInput(value) {
   const match = url.pathname.match(/\.([a-z0-9]+)$/i);
   const extension = match?.[1].toLowerCase();
   if (!['mp4', 'webm', 'mkv', 'm3u8'].includes(extension)) {
-    throw new Error('Direct links must end in .mp4, .webm, .mkv, or .m3u8 (the URL query string is ignored).');
+    throw new Error('Use a direct link ending in .mp4, .webm, .mkv, or .m3u8 (the URL query string is ignored), or an Aparat page link.');
   }
   if (window.location.protocol === 'https:' && url.protocol === 'http:') {
     throw new Error('This page uses HTTPS, so the browser blocks this HTTP video link as mixed content. Use an HTTPS video link.');
@@ -377,7 +377,7 @@ function finishRoomExit(id, message) {
   pendingRoomVideoLoadId = 0;
   pendingRoomVideoUrl = '';
   pendingRoomVideoState = null;
-  showStatus('Enter an Aparat URL to get started.');
+  showStatus('Enter a video URL to get started.');
 
   clearInterval(hostHeartbeat);
   hostHeartbeat = undefined;
@@ -457,9 +457,9 @@ async function loadVideoUrl(originalUrl, loadId = ++videoLoadSequence) {
 
   if (source.kind === 'aparat') {
     if (source.url.protocol !== 'https:') throw new Error('Aparat links must use HTTPS.');
-    if (isCurrentLoad()) showStatus('Fetching fresh video information from Aparat…');
+    if (isCurrentLoad()) showStatus('Fetching video information…');
     try {
-      stream = await requestJson(`/api/watchparty/aparat?url=${encodeURIComponent(source.url.href)}`);
+      stream = await requestJson(`/api/watchparty/resolve?url=${encodeURIComponent(source.url.href)}`);
     } catch (error) {
       if (!isCurrentLoad()) return null;
       throw error;

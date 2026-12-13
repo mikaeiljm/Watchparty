@@ -1,16 +1,23 @@
-/// <reference path="../pb_data/types.d.ts" />
+/// <reference path="../../pb_data/types.d.ts" />
 
-routerAdd("GET", "/api/watchparty/aparat", (e) => {
-  // PocketBase serializes each route handler into an isolated JSVM context.
-  // Keep the resolver helpers inside this handler so they are available here.
-  const input = e.request.url.query().get("url");
-  const videoMatch = String(input || "").match(
-    /^https:\/\/(?:[a-z0-9-]+\.)*aparat\.com(?::443)?\/v\/([a-z0-9_-]+)\/?(?:[?#].*)?$/i,
-  );
+// Aparat is one supported page-link provider. The resolver route loads this
+// module so the Aparat-specific URL parsing and API handling stay isolated.
+const APARAT_VIDEO_URL =
+  /^https:\/\/(?:[a-z0-9-]+\.)*aparat\.com(?::443)?\/v\/([a-z0-9_-]+)\/?(?:[?#].*)?$/i;
+
+function isAparatPage(value) {
+  return APARAT_VIDEO_URL.test(String(value || ""));
+}
+
+function resolveAparat(input) {
+  const videoMatch = String(input || "").match(APARAT_VIDEO_URL);
   if (!videoMatch) {
-    return e.json(400, {
-      error: "Only HTTPS Aparat video URLs in /v/HASH format are accepted.",
-    });
+    return {
+      status: 400,
+      body: {
+        error: "Only HTTPS Aparat video URLs in /v/HASH format are accepted.",
+      },
+    };
   }
 
   const hash = videoMatch[1];
@@ -88,7 +95,7 @@ routerAdd("GET", "/api/watchparty/aparat", (e) => {
       try {
         const stream = parseVideoInfo(response.json);
         stream.hash = hash;
-        return e.json(200, stream);
+        return { status: 200, body: stream };
       } catch (error) {
         errors.push("Endpoint " + (i + 1) + ": " + String(error));
       }
@@ -97,7 +104,15 @@ routerAdd("GET", "/api/watchparty/aparat", (e) => {
     }
   }
 
-  return e.json(502, {
-    error: "Could not get a playable stream from Aparat. " + errors.join(" "),
-  });
-});
+  return {
+    status: 502,
+    body: {
+      error: "Could not get a playable stream from Aparat. " + errors.join(" "),
+    },
+  };
+}
+
+module.exports = {
+  isAparatPage: isAparatPage,
+  resolveAparat: resolveAparat,
+};

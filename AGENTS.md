@@ -1,0 +1,31 @@
+# AGENTS.md
+
+## Project shape
+- PocketBase 0.43.0 app with no Node/npm build, test, lint, or typecheck tooling. Do not reintroduce `package.json` or `node_modules`.
+- `pb_public/` is the static frontend, `pb_hooks/` holds custom routes/hooks, `pb_migrations/` holds schema migrations, and `pb_data/` is ignored runtime state.
+- `./pocketbase` is expected at the repo root and is gitignored. Keep the version at 0.43.0 unless explicitly upgrading.
+- Keep UI/README branding generic ("Watch Party"); mention Aparat only as a supported source/provider or in Aparat-specific errors.
+
+## Run and verify
+- Run from the repo root so PocketBase finds `pb_public/`, `pb_hooks/`, and `pb_data/`.
+- `./pocketbase serve` serves the app at <http://127.0.0.1:8090>; use `--http 127.0.0.1:8091` if the port is busy.
+- `serve` applies migrations automatically; `./pocketbase migrate up` applies them manually.
+- There are no test/lint scripts. Smoke-test with a running server:
+  - `curl -s http://127.0.0.1:8090/api/health`
+  - `curl -s http://127.0.0.1:8090/api/watchparty/rooms`
+  - `curl -s 'http://127.0.0.1:8090/api/watchparty/resolve?url=not-a-url'` → `400` JSON.
+- Unknown paths fall through to `pb_public/index.html` with `200` HTML. Verify API routes by body/content type, not status alone.
+- `node --check <file>` can syntax-check JS if Node is installed; Node is not a project dependency.
+
+## PocketBase hook gotchas
+- A file must end in `.pb.js` to be auto-loaded as a hook. Plain `.js` helper modules such as `pb_hooks/providers/aparat.js` must be loaded with `require(`${__hooks}/...`)`.
+- Each handler is serialized into an isolated JSVM context. Do not reference module-scope helpers directly inside a handler; require them inside the handler or define them inside it.
+- `pb_hooks/resolve.pb.js` owns the generic `GET /api/watchparty/resolve` route. Aparat-specific parsing and API logic belong in `pb_hooks/providers/aparat.js`.
+- Supported sources are only direct HTTP(S) `.mp4`, `.webm`, `.mkv`, `.m3u8` links and Aparat `/v/HASH` page links. Do not add YouTube or other extractors unless explicitly requested.
+- `pb_hooks/rooms.pb.js` owns rooms and realtime sync. Preserve host-token checks, the `watchparty-room-<roomId>` topic, the 5s host heartbeat, 10s guest presence, and >1.5s drift correction.
+
+## Data and migrations
+- Do not edit already-applied migrations; add a new timestamped file in `pb_migrations/` instead.
+- `watch_rooms` and `watch_room_presence` have locked collection API rules; access them through the custom routes, not direct collection APIs.
+- `docs/sample.json` is only a captured Aparat API example, not runtime input.
+- Keep `.gitignore` covering `/pocketbase`, `/pb_data/`, and `/node_modules/`.

@@ -4,7 +4,7 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="theme-color" content="#10131c">
-    <title>Aparat Watch Party — Proof of Concept</title>
+    <title>Watch Party</title>
     <link rel="stylesheet" href="/styles.css">
     <script defer src="https://cdn.jsdelivr.net/npm/hls.js@1"></script>
     <script defer src="/app.js"></script>
@@ -13,8 +13,8 @@
     <main class="page">
       <header id="room-intro" class="intro" hidden>
         <p class="eyebrow">WATCH PARTY · STEP 1</p>
-        <h1>Play an Aparat video</h1>
-        <p class="subtitle">Paste a public Aparat video link to load its stream directly in your browser.</p>
+        <h1>Play a video</h1>
+        <p class="subtitle">Paste a direct video link (.mp4, .webm, .mkv, or .m3u8) or an Aparat page link to load it directly in your browser.</p>
       </header>
 
       <section id="room-panel" class="room-card" aria-label="Watch party room">
@@ -56,10 +56,10 @@
 
       <section id="room-player-view" hidden>
         <form id="video-form" class="url-form">
-          <label for="video-url">Aparat video URL or direct media link</label>
+          <label for="video-url">Video URL or direct media link</label>
           <div class="url-row">
             <input id="video-url" name="url" type="url" inputmode="url" autocomplete="url"
-              placeholder="https://www.aparat.com/v/psypuuy or https://example.com/video.m3u8" required>
+              placeholder="https://example.com/video.mp4 or https://example.com/stream.m3u8" required>
             <button id="play-button" type="submit">Load video</button>
           </div>
         </form>
@@ -80,9 +80,9 @@
               </div>
             </div>
           </div>
-          <p id="status" class="status" role="status" aria-live="polite">Enter an Aparat URL to get started.</p>
+          <p id="status" class="status" role="status" aria-live="polite">Enter a video URL to get started.</p>
         </section>
-        <p class="note">The server requests video info only. Video playback is requested directly from Aparat in your browser.</p>
+        <p class="note">The server requests video info only. Video playback is requested directly from the source in your browser.</p>
       </section>
     </main>
   </body>

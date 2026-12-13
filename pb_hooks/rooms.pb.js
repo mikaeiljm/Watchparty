@@ -218,6 +218,7 @@ routerAdd("POST", "/api/watchparty/rooms/{roomId}/command", (e) => {
   const action = String(body.action || "");
   const now = Date.now();
   const topic = "watchparty-room-" + roomId;
+  const provider = require(`${__hooks}/providers/aparat.js`);
 
   function validPosition(value) {
     return typeof value === "number" && isFinite(value) && value >= 0 && value <= 31536000;
@@ -248,10 +249,10 @@ routerAdd("POST", "/api/watchparty/rooms/{roomId}/command", (e) => {
 
   if (action === "setVideo") {
     const originalVideoUrl = String(body.originalVideoUrl || "");
-    const isAparatVideo = /^https:\/\/(?:[a-z0-9-]+\.)*aparat\.com(?::443)?\/v\/[a-z0-9_-]+\/?(?:[?#].*)?$/i.test(originalVideoUrl);
+    const isAparatVideo = provider.isAparatPage(originalVideoUrl);
     const isDirectVideo = /^https?:\/\/[^\s\/?#]+(?::\d+)?\/[^?#]*\.(?:mp4|webm|mkv|m3u8)(?:[?#].*)?$/i.test(originalVideoUrl);
     if (!isAparatVideo && !isDirectVideo) {
-      return e.json(400, { error: "Use an Aparat /v/HASH URL or a direct HTTP(S) media URL ending in .mp4, .webm, .mkv, or .m3u8." });
+      return e.json(400, { error: "Use a direct HTTP(S) media URL ending in .mp4, .webm, .mkv, or .m3u8, or an Aparat page URL in /v/HASH form." });
     }
     if (!validPosition(body.position) || typeof body.playing !== "boolean") {
       return e.json(400, { error: "Video position and playing state are required." });
