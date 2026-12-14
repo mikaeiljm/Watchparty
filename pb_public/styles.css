@@ -49,6 +49,15 @@ h1 { margin: 12px 0 8px; font-size: clamp(32px, 6vw, 48px); letter-spacing: -.04
 .room-visibility-options label { display: inline-flex; align-items: center; gap: 7px; color: #dce0eb; font-size: 14px; cursor: pointer; }
 .room-visibility-options input { flex: none; width: 17px; height: 17px; padding: 0; accent-color: #8588ff; }
 .room-visibility-hint { margin: 6px 0 0; color: #a4a9b8; font-size: 12px; line-height: 1.5; }
+.invite-panel { padding: 4px 0 2px; }
+.invite-panel[hidden] { display: none; }
+.invite-panel .eyebrow { margin: 0; }
+.invite-room-name { margin: 8px 0 0; font-size: 24px; line-height: 1.25; overflow-wrap: anywhere; }
+.invite-room-name[hidden] { display: none; }
+.invite-message { margin: 10px 0 20px; color: #dce0eb; font-size: 16px; line-height: 1.5; }
+.invite-join-button { width: 100%; min-height: 54px; font-size: 16px; }
+.invite-back-link { display: inline-block; margin-top: 14px; padding: 4px 0; border: 0; background: none; color: #a4a9b8; font: inherit; font-size: 13px; font-weight: 650; text-decoration: underline; cursor: pointer; }
+.invite-back-link:hover { color: #f3f5fa; background: none; }
 .room-lobby { margin-top: 18px; padding-top: 15px; border-top: 1px solid #34394a; }
 .room-lobby-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .room-lobby-heading h3 { margin: 0; font-size: 15px; }

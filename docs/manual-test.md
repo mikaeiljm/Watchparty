@@ -21,9 +21,15 @@ can play locally.
    - Start playback and confirm the video plays in the host window.
 
 3. **Join (guest window)**
-   - Open the share link and select **Join room**. Confirm joining does not wait
-     for the preview video to finish loading.
+   - Open the share link and confirm the invite card shows the room name, the
+     message “You've been invited to a watch party”, and a **Join room** button.
+   - Confirm the create button, room-name field, room-type choice, and active-room
+     list are hidden.
+   - Select **Join room**. Confirm joining does not wait for the preview video to
+     finish loading.
    - Confirm the guest video loads and starts playing without pressing Play.
+   - Open another invite link and select **Back to room list**; confirm `?room`
+     is removed and the lobby is restored.
 
 4. **Private room**
    - Create a private room and confirm it is not shown in **Active rooms**.

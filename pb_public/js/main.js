@@ -7,6 +7,8 @@ import {
   guestMute,
   guestVolume,
   input,
+  inviteBackButton,
+  inviteJoinButton,
   joinRoomButton,
   leaveRoomButton,
   openExistingRoomButton,
@@ -20,6 +22,7 @@ import { showRoomStatus, showStatus } from './ui.js';
 import { describeMediaError, loadVideoUrl } from './player.js';
 import { applyRoomPlayback, sendRoomCommand } from './sync.js';
 import {
+  cancelRoomPreview,
   createRoom,
   deleteRoom,
   enterRoom,
@@ -111,15 +114,19 @@ leaveRoomButton.addEventListener('click', leaveRoom);
 const fullscreenResizeObserver = initFullscreen();
 
 deleteRoomButton.addEventListener('click', deleteRoom);
-joinRoomButton.addEventListener('click', () => {
+function joinPendingRoom() {
   const id = state.pendingRoomId;
+  if (!id) return;
   // Start playback in the click gesture when the preview is already playing.
   // This gives browsers the user activation needed for audible playback.
   if (state.preloadedRoomState?.playing && video.readyState >= HTMLMediaElement.HAVE_METADATA) {
     video.play().catch(() => {});
   }
   enterRoom(id);
-});
+}
+joinRoomButton.addEventListener('click', joinPendingRoom);
+inviteJoinButton.addEventListener('click', joinPendingRoom);
+inviteBackButton.addEventListener('click', cancelRoomPreview);
 
 copyRoomLinkButton.addEventListener('click', async () => {
   try {

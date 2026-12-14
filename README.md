@@ -115,8 +115,12 @@ pocketbase            PocketBase 0.43.0 executable (ignored by Git, not committe
    another one.
 2. As host, enter a direct media link or an Aparat page link.
 3. Share the room link (`?room=<roomId>`) with guests. Guests open the link and
-   select **Join room** to join. Joining is not blocked by preview media loading,
-   so invite links work even when the preview video is slow or unavailable.
+   see an invite card with the room name (when set), the message
+   **You've been invited to a watch party**, and a **Join room** button. The
+   lobby controls and active-room list are hidden until they join or select
+   **Back to room list**, which removes `?room` and restores the lobby. Joining
+   is not blocked by preview media loading, so invite links work even when the
+   preview video is slow or unavailable.
 4. The host controls play, pause, seek, and video changes. Guests follow the
    host's playback and can choose their own quality and volume.
 
@@ -167,9 +171,10 @@ The resolver currently supports Aparat page links only.
 
 ### State updates and realtime
 
-- `GET /api/watchparty/rooms/{roomId}` returns the room's original video URL,
-  playing state, position, `stateTimestamp`, current `serverNow`, an `active`
-  flag based on the 12-hour lifetime and 1-hour activity cutoffs, and `isPrivate`.
+- `GET /api/watchparty/rooms/{roomId}` returns the room's name, original video
+  URL, playing state, position, `stateTimestamp`, current `serverNow`, an
+  `active` flag based on the 12-hour lifetime and 1-hour activity cutoffs, and
+  `isPrivate`.
 - Host commands are sent to `POST /api/watchparty/rooms/{roomId}/command` with
   actions `setVideo`, `play`, `pause`, `seek`, or `heartbeat`.
 - After a valid command, the server saves the new state and broadcasts it on the

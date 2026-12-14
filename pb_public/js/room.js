@@ -3,7 +3,11 @@ import {
   deleteRoomButton,
   form,
   input,
+  inviteJoinButton,
+  invitePanel,
+  inviteRoomName,
   joinRoomButton,
+  lobbyHome,
   openExistingRoomButton,
   privateRoomRadio,
   roomLimitAction,
@@ -138,6 +142,27 @@ function updateRoomUrl(id = '') {
   window.history.replaceState(window.history.state, '', `${url.pathname}${url.search}${url.hash}`);
 }
 
+function showInviteScreen(roomState) {
+  lobbyHome.hidden = true;
+  invitePanel.hidden = false;
+  const roomName = typeof roomState?.roomName === 'string' ? roomState.roomName.trim() : '';
+  inviteRoomName.textContent = roomName;
+  inviteRoomName.hidden = !roomName;
+}
+
+function hideInviteScreen() {
+  invitePanel.hidden = true;
+  inviteJoinButton.disabled = true;
+  inviteJoinButton.textContent = 'Join room';
+  inviteRoomName.textContent = '';
+  inviteRoomName.hidden = true;
+}
+
+function showLobbyHome() {
+  hideInviteScreen();
+  lobbyHome.hidden = false;
+}
+
 export function finishRoomExit(id, message) {
   state.videoLoadSequence += 1;
   state.qualityLoadSequence += 1;
@@ -175,6 +200,7 @@ export function finishRoomExit(id, message) {
   roomShare.hidden = true;
   hideExistingRoomAction();
   form.hidden = false;
+  showLobbyHome();
   updatePlayerPermissions();
   updateRoomUrl();
   showRoomStatus(message);
@@ -265,6 +291,9 @@ export function restoreRoomEntryUi(id, reason, canRetry) {
   form.hidden = false;
   roomShare.hidden = true;
   hideExistingRoomAction();
+  showLobbyHome();
+  if (!canRetry) updateRoomUrl();
+  refreshRoomList();
 
   if (canRetry) {
     showRoomStatus(`Could not join the room (${reason}). Try again or create a new room from the lobby.`, true);
@@ -328,6 +357,7 @@ export async function enterRoom(id, token = '', isPrivate) {
     return;
   }
 
+  hideInviteScreen();
   state.roomEntryInProgress = true;
   hideExistingRoomAction();
   updateRoomUrl(id);
@@ -423,29 +453,43 @@ export function openExistingRoom() {
 
 export async function prepareRoomLink(id) {
   state.pendingRoomId = id;
-  joinRoomButton.hidden = false;
-  joinRoomButton.disabled = true;
-  createRoomButton.hidden = true;
+  state.preloadedRoomState = undefined;
+  hideExistingRoomAction();
+  showInviteScreen();
+  inviteJoinButton.disabled = true;
   form.hidden = true;
-  showRoomStatus('Loading room preview…');
+  roomShare.hidden = true;
+  showRoomStatus('Loading room…');
 
   let received;
   try {
     received = await fetchRoomState(id);
   } catch (error) {
-    restoreRoomEntryUi(id, error.message, true);
+    if (state.pendingRoomId !== id || state.roomJoined) return;
+    if (error.status === 404) {
+      restoreRoomEntryUi(id, error.message, false);
+    } else {
+      showRoomStatus(`Could not load the room: ${error.message}`, true);
+      inviteJoinButton.disabled = false;
+    }
     return;
   }
 
+  if (state.pendingRoomId !== id || state.roomJoined) return;
   state.preloadedRoomState = received.state;
+  showInviteScreen(received.state);
   // An invite link must work even when the preview media is slow or unavailable.
   // Enable joining as soon as the room state is known and warm up the player in
   // the background, rather than waiting for video metadata before allowing entry.
-  joinRoomButton.disabled = false;
-  showRoomStatus(`Room ${id} is ready. Select "Join room" to join and enable audio playback.`);
+  inviteJoinButton.disabled = false;
+  showRoomStatus('');
 
   const previewUrl = state.preloadedRoomState.originalVideoUrl;
   if (previewUrl) warmUpRoomPreview(id, previewUrl);
+}
+
+export function cancelRoomPreview() {
+  finishRoomExit(state.pendingRoomId, 'Select a room or create a new one.');
 }
 
 function warmUpRoomPreview(id, originalVideoUrl) {

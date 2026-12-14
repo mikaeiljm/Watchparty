@@ -312,6 +312,7 @@ test("creates a room and returns its initial state", async () => {
     const state = await getRoom(room.roomId);
     assert.equal(state.status, 200, state.text);
     assert.equal(state.json.roomId, room.roomId);
+    assert.equal(state.json.roomName, "create-room-test");
     assert.equal(state.json.active, true);
     assert.equal(state.json.playing, false);
     assert.equal(state.json.position, 0);
@@ -456,6 +457,7 @@ test("lists public rooms but excludes private rooms while private rooms stay acc
     const opened = await getRoom(privateRoom.roomId);
     assert.equal(opened.status, 200, opened.text);
     assert.equal(opened.json.roomId, privateRoom.roomId);
+    assert.equal(opened.json.roomName, "private-room-test");
     assert.equal(opened.json.isPrivate, true);
 
     const presence = await request(`/api/watchparty/rooms/${encodeURIComponent(privateRoom.roomId)}/presence`, {

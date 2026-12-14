@@ -277,6 +277,7 @@ routerAdd("GET", "/api/watchparty/rooms/{roomId}", (e) => {
 
   return e.json(200, {
     roomId: room.id,
+    roomName: room.get("roomName") || "",
     active: active,
     isPrivate: room.getBool("isPrivate"),
     originalVideoUrl: room.get("originalVideoUrl") || "",
