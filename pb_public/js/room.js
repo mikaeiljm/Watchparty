@@ -5,10 +5,12 @@ import {
   input,
   joinRoomButton,
   openExistingRoomButton,
+  privateRoomRadio,
   roomLimitAction,
   roomLink,
   roomNameInput,
   roomShare,
+  roomTypeBadge,
   video,
 } from './dom.js';
 import { state } from './state.js';
@@ -219,9 +221,22 @@ export async function deleteRoom() {
   }
 }
 
-export function setRoomShareLink(id) {
+function updateRoomTypeBadge(isPrivate) {
+  if (typeof isPrivate !== 'boolean') {
+    roomTypeBadge.hidden = true;
+    roomTypeBadge.textContent = '';
+    roomTypeBadge.classList.remove('private');
+    return;
+  }
+  roomTypeBadge.textContent = isPrivate ? 'Private room' : 'Public room';
+  roomTypeBadge.classList.toggle('private', isPrivate);
+  roomTypeBadge.hidden = false;
+}
+
+export function setRoomShareLink(id, isPrivate) {
   roomLink.value = `${window.location.origin}${window.location.pathname}?room=${encodeURIComponent(id)}`;
   roomShare.hidden = false;
+  updateRoomTypeBadge(isPrivate);
 }
 
 export function restoreRoomEntryUi(id, reason, canRetry) {
@@ -246,15 +261,15 @@ export function restoreRoomEntryUi(id, reason, canRetry) {
   createRoomButton.disabled = false;
   joinRoomButton.hidden = !canRetry;
   joinRoomButton.disabled = false;
-  joinRoomButton.textContent = canRetry ? 'تلاش دوباره برای ورود به اتاق' : 'ورود به اتاق';
+  joinRoomButton.textContent = canRetry ? 'Retry joining room' : 'Join room';
   form.hidden = false;
   roomShare.hidden = true;
   hideExistingRoomAction();
 
   if (canRetry) {
-    showRoomStatus(`ورود به اتاق ناموفق بود (${reason}). دوباره تلاش کنید یا از صفحه اصلی اتاق جدید بسازید.`, true);
+    showRoomStatus(`Could not join the room (${reason}). Try again or create a new room from the lobby.`, true);
   } else {
-    showRoomStatus('شناسهٔ اتاق معتبر نیست. لینک را بررسی کنید یا از صفحهٔ اصلی اتاق جدید بسازید.', true);
+    showRoomStatus('This room link is not valid. Check the link or create a new room from the lobby.', true);
   }
 }
 
@@ -306,7 +321,7 @@ function startRoomRealtime() {
   };
 }
 
-export async function enterRoom(id, token = '') {
+export async function enterRoom(id, token = '', isPrivate) {
   if (state.roomEntryInProgress || state.roomJoined) return;
   if (!/^[a-z0-9]{15}$/i.test(id)) {
     restoreRoomEntryUi('', '', false);
@@ -318,8 +333,8 @@ export async function enterRoom(id, token = '') {
   updateRoomUrl(id);
   state.pendingRoomId = id;
   joinRoomButton.disabled = true;
-  joinRoomButton.textContent = 'در حال ورود به اتاق…';
-  showRoomStatus('در حال دریافت وضعیت اتاق…');
+  joinRoomButton.textContent = 'Joining the room…';
+  showRoomStatus('Loading room state…');
 
   state.roomId = id;
   state.roomTopic = `watchparty-room-${id}`;
@@ -334,10 +349,13 @@ export async function enterRoom(id, token = '') {
   state.latestRoomTimestamp = 0;
   createRoomButton.hidden = true;
   joinRoomButton.hidden = true;
-  setRoomShareLink(id);
+  setRoomShareLink(id, isPrivate);
 
   try {
     await refreshRoomState();
+    if (state.latestRoomState && typeof state.latestRoomState.isPrivate === 'boolean') {
+      setRoomShareLink(id, state.latestRoomState.isPrivate);
+    }
     startRoomRealtime();
     startRoomPresence();
     setRoomJoinedMarker(id, true);
@@ -359,7 +377,11 @@ export async function createRoom() {
     const created = await requestJson('/api/watchparty/rooms/create', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ roomName: roomNameInput.value.trim(), ownerId: getRoomOwnerId() }),
+      body: JSON.stringify({
+        roomName: roomNameInput.value.trim(),
+        ownerId: getRoomOwnerId(),
+        isPrivate: privateRoomRadio.checked,
+      }),
     });
     const storageKey = `watch-party-host:${created.roomId}`;
     state.roomHostToken = created.hostToken;
@@ -368,8 +390,8 @@ export async function createRoom() {
     } catch {
       showRoomStatus('Room created, but localStorage is unavailable. Keep this page open to retain host access.', true);
     }
-    setRoomShareLink(created.roomId);
-    await enterRoom(created.roomId, state.roomHostToken);
+    setRoomShareLink(created.roomId, created.isPrivate === true);
+    await enterRoom(created.roomId, state.roomHostToken, created.isPrivate === true);
     if (state.currentOriginalUrl) {
       await sendRoomCommand('setVideo', {
         originalVideoUrl: state.currentOriginalUrl,
@@ -381,9 +403,9 @@ export async function createRoom() {
   } catch (error) {
     if (error.status === 409 && error.data?.roomId) {
       showExistingRoomAction(error.data.roomId);
-      showRoomStatus('شما یک اتاق فعال دارید. برای ورود به آن، دکمهٔ «باز کردن اتاق موجود» را بزنید.', true);
+      showRoomStatus('You already have an active room. Select "Open existing room" to join it.', true);
     } else if (error.status === 429) {
-      showRoomStatus('تعداد اتاق‌های فعال از این شبکه به سقف مجاز رسیده است. لطفاً بعداً دوباره تلاش کنید.', true);
+      showRoomStatus('Too many active rooms from this network. Try again later.', true);
     } else {
       showRoomStatus(`Could not create a room: ${error.message}`, true);
     }
@@ -405,7 +427,7 @@ export async function prepareRoomLink(id) {
   joinRoomButton.disabled = true;
   createRoomButton.hidden = true;
   form.hidden = true;
-  showRoomStatus('در حال بارگذاری پیش‌نمایش اتاق…');
+  showRoomStatus('Loading room preview…');
 
   let received;
   try {
@@ -415,22 +437,29 @@ export async function prepareRoomLink(id) {
     return;
   }
 
-  let previewLoadId = state.videoLoadSequence;
-  try {
-    state.preloadedRoomState = received.state;
-    if (state.preloadedRoomState.originalVideoUrl) {
-      const loadPromise = loadVideoUrl(state.preloadedRoomState.originalVideoUrl);
-      previewLoadId = state.videoLoadSequence;
-      const loadedId = await loadPromise;
-      if (loadedId !== previewLoadId || previewLoadId !== state.videoLoadSequence) return;
+  state.preloadedRoomState = received.state;
+  // An invite link must work even when the preview media is slow or unavailable.
+  // Enable joining as soon as the room state is known and warm up the player in
+  // the background, rather than waiting for video metadata before allowing entry.
+  joinRoomButton.disabled = false;
+  showRoomStatus(`Room ${id} is ready. Select "Join room" to join and enable audio playback.`);
+
+  const previewUrl = state.preloadedRoomState.originalVideoUrl;
+  if (previewUrl) warmUpRoomPreview(id, previewUrl);
+}
+
+function warmUpRoomPreview(id, originalVideoUrl) {
+  const loadPromise = loadVideoUrl(originalVideoUrl);
+  loadPromise.then(async (loadId) => {
+    if (loadId === null || state.roomJoined || state.pendingRoomId !== id) return;
+    try {
       await waitForVideoMetadata();
-      if (previewLoadId !== state.videoLoadSequence) return;
+    } catch (error) {
+      if (state.roomJoined || state.pendingRoomId !== id || loadId !== state.videoLoadSequence) return;
+      showRoomStatus(`The video preview could not be loaded (${error.message}). You can still join the room.`, true);
     }
-    showRoomStatus(`اتاق ${id} آماده است. برای ورود و فعال‌کردن پخش صدا، «ورود به اتاق» را بزنید.`);
-  } catch (error) {
-    if (previewLoadId !== state.videoLoadSequence) return;
-    showRoomStatus(`پیش‌نمایش ویدئو بارگذاری نشد (${error.message}). می‌توانید همچنان وارد اتاق شوید.`, true);
-  } finally {
-    if (previewLoadId === state.videoLoadSequence) joinRoomButton.disabled = false;
-  }
+  }).catch((error) => {
+    if (state.roomJoined || state.pendingRoomId !== id) return;
+    showRoomStatus(`The video preview could not be loaded (${error.message}). You can still join the room.`, true);
+  });
 }

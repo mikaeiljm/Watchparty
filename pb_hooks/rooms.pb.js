@@ -10,6 +10,11 @@ routerAdd("POST", "/api/watchparty/rooms/create", (e) => {
     return e.json(400, { error: "A valid owner ID is required." });
   }
 
+  if (typeof body.isPrivate !== "undefined" && typeof body.isPrivate !== "boolean") {
+    return e.json(400, { error: "isPrivate must be a boolean." });
+  }
+  const isPrivate = body.isPrivate === true;
+
   const ownerIdHash = $security.sha256(ownerId);
   const clientIpHash = $security.sha256(e.realIP());
   const hostToken = $security.randomString(48);
@@ -33,6 +38,7 @@ routerAdd("POST", "/api/watchparty/rooms/create", (e) => {
         created_at: now,
         ownerIdHash: ownerIdHash,
         clientIpHash: clientIpHash,
+        isPrivate: isPrivate,
         roomName: roomName,
       });
 
@@ -92,6 +98,7 @@ routerAdd("POST", "/api/watchparty/rooms/create", (e) => {
   return e.json(200, {
     roomId: roomId,
     roomName: roomName,
+    isPrivate: isPrivate,
     hostToken: hostToken,
     originalVideoUrl: "",
     playing: false,
@@ -118,7 +125,7 @@ routerAdd("GET", "/api/watchparty/rooms", (e) => {
   const activityCutoff = now - 60 * 60 * 1000;
   const records = e.app.findRecordsByFilter(
     "watch_rooms",
-    "created_at >= {:lifetimeCutoff} && last_activity_at >= {:activityCutoff}",
+    "created_at >= {:lifetimeCutoff} && last_activity_at >= {:activityCutoff} && isPrivate = false",
     "-last_activity_at",
     pageSize + 1,
     offset,
@@ -271,6 +278,7 @@ routerAdd("GET", "/api/watchparty/rooms/{roomId}", (e) => {
   return e.json(200, {
     roomId: room.id,
     active: active,
+    isPrivate: room.getBool("isPrivate"),
     originalVideoUrl: room.get("originalVideoUrl") || "",
     playing: playing,
     position: Number(room.get("position")) || 0,

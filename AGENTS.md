@@ -7,6 +7,7 @@
 - `tests/` holds Node `node:test` API tests; `docs/manual-test.md` is the two-browser checklist. Node is development-only.
 - `./pocketbase` is expected at the repo root and is gitignored. Keep the version at 0.43.0 unless explicitly upgrading.
 - Keep UI/README branding generic ("Watch Party"); mention Aparat only as a supported source/provider or in Aparat-specific errors.
+- All UI copy, docs, and error messages are English. Do not add Persian text; the only exception is the captured Aparat API data in `docs/sample.json`.
 
 ## Run and verify
 - Run from the repo root so PocketBase finds `pb_public/`, `pb_hooks/`, and `pb_data/`.
@@ -26,13 +27,14 @@
 - `pb_hooks/resolve.pb.js` owns the generic `GET /api/watchparty/resolve` route. Aparat-specific parsing and API logic belong in `pb_hooks/providers/aparat.js`.
 - Supported sources are only direct HTTP(S) `.mp4`, `.webm`, `.mkv`, `.m3u8` links and Aparat `/v/HASH` page links. Do not add YouTube or other extractors unless explicitly requested.
 - `pb_hooks/rooms.pb.js` owns rooms and realtime sync. Preserve host-token checks, the `watchparty-room-<roomId>` topic, the 5s host heartbeat, 10s guest presence, and >1.5s drift correction.
-- Room creation runs in one `e.app.runInTransaction` and stores only SHA-256 hashes of the browser `ownerId` (`ownerIdHash`) and `e.realIP()` (`clientIpHash`). It allows one live room per owner and three per client IP, returning `409` with the existing `roomId` or `429`, and rolls back the insert on rejection. A room is live while `created_at` is within 12 hours and `last_activity_at` is within 1 hour.
+- Room creation runs in one `e.app.runInTransaction` and stores only SHA-256 hashes of the browser `ownerId` (`ownerIdHash`) and `e.realIP()` (`clientIpHash`). It accepts an optional boolean `isPrivate` (default `false`). It allows one live room per owner and three per client IP, returning `409` with the existing `roomId` or `429`, and rolls back the insert on rejection. A room is live while `created_at` is within 12 hours and `last_activity_at` is within 1 hour.
+- `GET /api/watchparty/rooms` must keep excluding private rooms in the database filter (`isPrivate = false`), not after pagination, so private rooms never consume page slots. Private rooms still open and join normally by `?room=<roomId>`; privacy means unlisted, not access-controlled.
 - If PocketBase runs behind a reverse proxy, configure its Trusted proxy headers so `e.realIP()` sees the forwarded client IP. Only trust those headers when PocketBase is not directly reachable; otherwise `realIP()` can be spoofed.
 - `pb_hooks/cleanup.pb.js` owns both cron jobs: `watchparty-cleanup` every 10 minutes deletes presence older than 5 minutes, rooms created over 12 hours ago, and rooms with `last_activity_at` over 1 hour old (plus their presence), broadcasting `deleted` before removal; per-minute `watchparty-stale-playback` flips `playing` to false when `stateTimestamp` is over 60 seconds old and broadcasts the state. Cron handlers are isolated too; keep the work inside the callback and use `$app` there.
 
 ## Data and migrations
 - Do not edit already-applied migrations; add a new timestamped file in `pb_migrations/` instead.
-- `watch_rooms` stores `created_at` (numeric milliseconds), `ownerIdHash`, and `clientIpHash` in addition to the host token hash and playback state; only hashes of the owner ID and client IP are stored.
+- `watch_rooms` stores `created_at` (numeric milliseconds), `ownerIdHash`, `clientIpHash`, and `isPrivate` in addition to the host token hash and playback state; only hashes of the owner ID and client IP are stored. Existing rooms remain public (`isPrivate = false`).
 - `watch_rooms` and `watch_room_presence` have locked collection API rules; access them through the custom routes, not direct collection APIs.
 - `docs/sample.json` is only a captured Aparat API example, not runtime input.
 - Keep `.gitignore` covering `/pocketbase`, `/pb_data/`, and `/node_modules/`.

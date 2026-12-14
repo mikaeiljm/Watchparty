@@ -37,10 +37,18 @@ h1 { margin: 12px 0 8px; font-size: clamp(32px, 6vw, 48px); letter-spacing: -.04
 .room-limit-action { margin-top: 12px; }
 .room-limit-action[hidden] { display: none; }
 .room-limit-action button { min-height: 40px; }
+.room-setup-row { display: flex; flex-wrap: wrap; gap: 14px 18px; margin-top: 14px; }
 .room-name-field { margin-top: 14px; }
+.room-setup-row .room-name-field { flex: 1 1 260px; margin-top: 0; }
 .room-name-field label { display: block; margin-bottom: 7px; color: #dce0eb; font-size: 13px; font-weight: 650; }
 .room-name-field label span { color: #a4a9b8; font-weight: 400; }
 .room-name-field input { width: 100%; height: 42px; }
+.room-visibility-field { flex: 1 1 240px; min-width: 0; margin: 0; padding: 0; border: 0; }
+.room-visibility-field legend { padding: 0; margin-bottom: 7px; color: #dce0eb; font-size: 13px; font-weight: 650; }
+.room-visibility-options { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 18px; min-height: 42px; }
+.room-visibility-options label { display: inline-flex; align-items: center; gap: 7px; color: #dce0eb; font-size: 14px; cursor: pointer; }
+.room-visibility-options input { flex: none; width: 17px; height: 17px; padding: 0; accent-color: #8588ff; }
+.room-visibility-hint { margin: 6px 0 0; color: #a4a9b8; font-size: 12px; line-height: 1.5; }
 .room-lobby { margin-top: 18px; padding-top: 15px; border-top: 1px solid #34394a; }
 .room-lobby-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .room-lobby-heading h3 { margin: 0; font-size: 15px; }
@@ -55,7 +63,11 @@ h1 { margin: 12px 0 8px; font-size: clamp(32px, 6vw, 48px); letter-spacing: -.04
 .room-item button { min-height: 36px; padding: 0 14px; }
 .room-share { margin-top: 15px; }
 .room-share[hidden] { display: none; }
-.room-share label { display: block; margin-bottom: 8px; color: #dce0eb; font-size: 13px; font-weight: 650; }
+.room-share-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 8px; }
+.room-share label { display: block; margin-bottom: 0; color: #dce0eb; font-size: 13px; font-weight: 650; }
+.room-type-badge { padding: 3px 9px; border: 1px solid #34394a; border-radius: 999px; background: #10131c; color: #b7bdcd; font-size: 12px; font-weight: 650; white-space: nowrap; }
+.room-type-badge.private { border-color: #6b5b2f; color: #e7cd8a; }
+.room-type-badge[hidden] { display: none; }
 .room-link-row { display: flex; gap: 10px; }
 .room-link-row button { min-height: 44px; }
 .room-actions { display: flex; gap: 10px; margin-top: 14px; }

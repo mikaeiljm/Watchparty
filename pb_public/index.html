@@ -25,11 +25,21 @@
               <h2>Watch-party room</h2>
             </div>
             <button id="create-room" type="button">Create room</button>
-            <button id="join-room" type="button" hidden disabled>ورود به اتاق</button>
+            <button id="join-room" type="button" hidden disabled>Join room</button>
           </div>
-          <div class="room-name-field">
-            <label for="room-name">Room name <span>(optional)</span></label>
-            <input id="room-name" type="text" maxlength="80" autocomplete="off" placeholder="Movie night">
+          <div class="room-setup-row">
+            <div class="room-name-field">
+              <label for="room-name">Room name <span>(optional)</span></label>
+              <input id="room-name" type="text" maxlength="80" autocomplete="off" placeholder="Movie night">
+            </div>
+            <fieldset class="room-visibility-field">
+              <legend>Room type</legend>
+              <div class="room-visibility-options">
+                <label><input id="room-visibility-public" type="radio" name="room-visibility" value="public" checked required> Public</label>
+                <label><input id="room-visibility-private" type="radio" name="room-visibility" value="private" required> Private</label>
+              </div>
+              <p class="room-visibility-hint">Private rooms are not listed. They can only be opened with an invite link.</p>
+            </fieldset>
           </div>
           <div class="room-lobby">
             <div class="room-lobby-heading">
@@ -42,10 +52,13 @@
         </div>
         <p id="room-status" class="room-status" role="status" aria-live="polite">Create a room to invite others with a link.</p>
         <div id="room-limit-action" class="room-limit-action" hidden>
-          <button id="open-existing-room" type="button">باز کردن اتاق موجود</button>
+          <button id="open-existing-room" type="button">Open existing room</button>
         </div>
         <div id="room-share" class="room-share" hidden>
-          <label for="room-link">Share this room link</label>
+          <div class="room-share-heading">
+            <label for="room-link">Share this room link</label>
+            <span id="room-type-badge" class="room-type-badge" hidden></span>
+          </div>
           <div class="room-link-row">
             <input id="room-link" type="url" readonly>
             <button id="copy-room-link" type="button">Copy link</button>

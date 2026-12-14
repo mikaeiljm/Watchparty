@@ -107,13 +107,16 @@ pocketbase            PocketBase 0.43.0 executable (ignored by Git, not committe
 
 ## Using the app
 
-1. From the lobby, optionally enter a room name (up to 80 characters) and select
-   **Create room**. The host receives a share link. If this browser already has
-   a live room, the lobby shows a Persian message and a **باز کردن اتاق موجود**
-   button that opens that room instead of creating another one.
+1. From the lobby, optionally enter a room name (up to 80 characters), choose the
+   room type (**Public** by default or **Private**), and select **Create room**.
+   The host receives a share link and a badge showing the room type. If this
+   browser already has a live room, the lobby shows a limit message and an
+   **Open existing room** button that opens that room instead of creating
+   another one.
 2. As host, enter a direct media link or an Aparat page link.
 3. Share the room link (`?room=<roomId>`) with guests. Guests open the link and
-   select **ورود به اتاق** to join.
+   select **Join room** to join. Joining is not blocked by preview media loading,
+   so invite links work even when the preview video is slow or unavailable.
 4. The host controls play, pause, seek, and video changes. Guests follow the
    host's playback and can choose their own quality and volume.
 
@@ -129,8 +132,12 @@ The resolver currently supports Aparat page links only.
 ### Rooms and host access
 
 - `POST /api/watchparty/rooms/create` creates a room with an optional name and
-  generates a random 48-character host token. Only the SHA-256 hash of the token
-  is stored in the `watch_rooms` record.
+  an optional boolean `isPrivate` (default `false`), and generates a random
+  48-character host token. Only the SHA-256 hash of the token is stored in the
+  `watch_rooms` record. Public rooms are listed; private rooms are unlisted and
+  are joined only through their invite link (`?room=<roomId>`).
+- Both room types join the same way by ID. Private rooms are not access-controlled
+  beyond being unlisted, so anyone who has the room ID or link can open them.
 - The plaintext host token is returned once to the creating browser, which keeps
   it in `localStorage` under `watch-party-host:<roomId>`. It is not included in
   the share link or in room state responses.
@@ -141,7 +148,7 @@ The resolver currently supports Aparat page links only.
   `clientIpHash`. No plaintext IP address is written to `watch_rooms`.
 - Room creation allows one live room per owner ID and three live rooms per client
   IP. A second room for the same owner returns `409` with `{ error, roomId }`;
-  the lobby shows the Persian message and the **باز کردن اتاق موجود** button.
+  the lobby shows a limit message and an **Open existing room** button.
   A fourth live room from the same IP returns `429`. The limit checks and the
   insert run in one transaction, so a rejected request leaves no room behind.
 - A room is live for these limits while it is younger than 12 hours and its
@@ -161,8 +168,8 @@ The resolver currently supports Aparat page links only.
 ### State updates and realtime
 
 - `GET /api/watchparty/rooms/{roomId}` returns the room's original video URL,
-  playing state, position, `stateTimestamp`, current `serverNow`, and an `active`
-  flag based on the 12-hour lifetime and 1-hour activity cutoffs.
+  playing state, position, `stateTimestamp`, current `serverNow`, an `active`
+  flag based on the 12-hour lifetime and 1-hour activity cutoffs, and `isPrivate`.
 - Host commands are sent to `POST /api/watchparty/rooms/{roomId}/command` with
   actions `setVideo`, `play`, `pause`, `seek`, or `heartbeat`.
 - After a valid command, the server saves the new state and broadcasts it on the
@@ -188,9 +195,11 @@ The resolver currently supports Aparat page links only.
   the participant's `lastSeenAt`.
 - The active-room list counts a participant as online when `lastSeenAt` is within
   the last 30 seconds.
-- `GET /api/watchparty/rooms` lists rooms created within the last 12 hours whose
-  `last_activity_at` is within the last hour, newest activity first. The default
-  page size is 20, the maximum is 50, and `offset` is capped at 10000.
+- `GET /api/watchparty/rooms` lists public rooms created within the last 12 hours
+  whose `last_activity_at` is within the last hour, newest activity first. The
+  database filter excludes `isPrivate = true`, so private rooms do not consume
+  page slots. The default page size is 20, the maximum is 50, and `offset` is
+  capped at 10000.
 - `POST /api/watchparty/rooms/{roomId}/leave` removes the caller's presence and
   is idempotent. Deleting a room removes its presence records and the room itself.
 - `pb_hooks/cleanup.pb.js` runs every 10 minutes. It deletes presence records
@@ -207,8 +216,11 @@ the custom routes in `pb_hooks/rooms.pb.js`.
 ## Known limitations
 
 - **Public room list:** `GET /api/watchparty/rooms` is unauthenticated and lists
-  active rooms, including their IDs, names, last activity, and online count.
-  Anyone who can reach the server can discover and join listed rooms.
+  active public rooms, including their IDs, names, last activity, and online
+  count. Anyone who can reach the server can discover and join listed rooms.
+- **Private means unlisted, not access-controlled:** private rooms are omitted
+  from the room list, but anyone who knows or receives the room link can still
+  open and join them.
 - **Cleanup runs every 10 minutes, not immediately:** `pb_hooks/cleanup.pb.js`
   deletes presence records with `lastSeenAt` older than 5 minutes, rooms created
   more than 12 hours ago, and rooms with `last_activity_at` older than 1 hour,

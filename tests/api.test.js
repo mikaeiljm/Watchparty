@@ -101,10 +101,10 @@ function randomOwnerId() {
   return crypto.randomBytes(16).toString("hex");
 }
 
-async function createRoom(roomName = "Test room", ownerId = randomOwnerId()) {
+async function createRoom(roomName = "Test room", ownerId = randomOwnerId(), isPrivate = false) {
   const response = await request("/api/watchparty/rooms/create", {
     method: "POST",
-    body: { roomName, ownerId },
+    body: { roomName, ownerId, isPrivate },
   });
   assert.equal(response.status, 200, response.text);
   return { ...response.json, ownerId };
@@ -435,6 +435,37 @@ test("lists rooms and deletes a room only with the host token", async () => {
     room = undefined;
   } finally {
     await cleanupRoom(room);
+  }
+});
+
+test("lists public rooms but excludes private rooms while private rooms stay accessible by ID", async () => {
+  let privateRoom;
+  let publicRoom;
+  try {
+    privateRoom = await createRoom("private-room-test", randomOwnerId(), true);
+    publicRoom = await createRoom("public-room-test", randomOwnerId(), false);
+
+    assert.equal(privateRoom.isPrivate, true);
+    assert.equal(publicRoom.isPrivate, false);
+
+    const list = await request("/api/watchparty/rooms?limit=50");
+    assert.equal(list.status, 200, list.text);
+    assert.equal(findRoom(list.json.rooms, privateRoom.roomId), undefined);
+    assert.ok(findRoom(list.json.rooms, publicRoom.roomId), "a public room should be listed");
+
+    const opened = await getRoom(privateRoom.roomId);
+    assert.equal(opened.status, 200, opened.text);
+    assert.equal(opened.json.roomId, privateRoom.roomId);
+    assert.equal(opened.json.isPrivate, true);
+
+    const presence = await request(`/api/watchparty/rooms/${encodeURIComponent(privateRoom.roomId)}/presence`, {
+      method: "POST",
+      body: { participantId: PARTICIPANT_ID },
+    });
+    assert.equal(presence.status, 200, presence.text);
+  } finally {
+    await cleanupRoom(privateRoom);
+    await cleanupRoom(publicRoom);
   }
 });
 

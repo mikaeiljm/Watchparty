@@ -40,7 +40,7 @@ video.addEventListener('loadedmetadata', () => {
 video.addEventListener('error', () => {
   if (state.hlsFailureShown || !state.activeMedia || state.activeMedia.loadId !== state.videoLoadSequence) return;
   if (state.activeMedia.extension === 'mkv') {
-    showStatus(`پخش فایل MKV ناموفق بود. ممکن است مرورگر یا سیستم‌عامل از فرمت یا کُدک این فایل پشتیبانی نکند. خطای رسانه: ${describeMediaError()}`, true);
+    showStatus(`MKV playback failed. Your browser or operating system may not support this format or codec. Media error: ${describeMediaError()}`, true);
     return;
   }
   showStatus(`Playback failed. ${describeMediaError()} The browser may block this stream because of CORS or referrer restrictions; no proxy is used.`, true);
