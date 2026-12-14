@@ -34,6 +34,7 @@
 - `pb_hooks/cleanup.pb.js` owns both cron jobs: `watchparty-cleanup` every 10 minutes deletes presence older than 5 minutes, rooms created over 12 hours ago, and rooms with `last_activity_at` over 1 hour old (plus their presence), broadcasting `deleted` before removal; per-minute `watchparty-stale-playback` flips `playing` to false when `stateTimestamp` is over 60 seconds old and broadcasts the state. Cron handlers are isolated too; keep the work inside the callback and use `$app` there.
 
 - Every UI change must work on desktop and phones (responsive layout, touch targets, and no horizontal overflow).
+- Never rewrite fullscreen CSS or JS during UI work; treat `pb_public/js/fullscreen.js` and fullscreen-related styles as regression-sensitive and only make minimal, verified fixes.
 
 ## Data and migrations
 - Do not edit already-applied migrations; add a new timestamped file in `pb_migrations/` instead.
