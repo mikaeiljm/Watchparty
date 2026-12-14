@@ -29,6 +29,7 @@ import {
   sendRoomCommand,
 } from './sync.js';
 import { refreshRoomList } from './lobby.js';
+import { handleChatRealtimeEvent, loadChatHistory, resetChatUi } from './chat.js';
 
 let fallbackRoomOwnerId = '';
 
@@ -206,6 +207,7 @@ export function finishRoomExit(id, message) {
   updatePlayerPermissions();
   updateRoomUrl();
   showRoomStatus(message);
+  resetChatUi();
   refreshRoomList();
 }
 
@@ -333,14 +335,18 @@ function startRoomRealtime() {
   state.roomEventSource.addEventListener(state.roomTopic, (event) => {
     if (!state.roomJoined) return;
     try {
-      const roomState = JSON.parse(event.data);
-      if (roomState.deleted && roomState.roomId === state.roomId) {
+      const payload = JSON.parse(event.data);
+      if (payload.type === 'chat') {
+        handleChatRealtimeEvent(payload);
+        return;
+      }
+      if (payload.deleted && payload.roomId === state.roomId) {
         if (state.isRoomHost) return;
-        finishRoomExit(roomState.roomId, 'The host deleted this room.');
+        finishRoomExit(payload.roomId, 'The host deleted this room.');
         return;
       }
       if (state.isRoomHost) return;
-      applyRoomState(roomState, Date.now(), Date.now()).catch((error) => {
+      applyRoomState(payload, Date.now(), Date.now()).catch((error) => {
         showRoomStatus(`Could not apply a room update: ${error.message}`, true);
       });
     } catch (error) {
@@ -390,6 +396,7 @@ export async function enterRoom(id, token = '', isPrivate) {
     }
     startRoomRealtime();
     startRoomPresence();
+    await loadChatHistory(id);
     setRoomJoinedMarker(id, true);
     if (state.isRoomHost) beginHostHeartbeats();
     else showRoomStatus('Connected as a guest. Playback is controlled by the host.');

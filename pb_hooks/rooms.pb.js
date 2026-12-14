@@ -255,6 +255,9 @@ routerAdd("POST", "/api/watchparty/rooms/{roomId}/delete", (e) => {
 
   const presences = e.app.findRecordsByFilter("watch_room_presence", "roomId = {:roomId}", "", 0, 0, { roomId: roomId });
   for (const presence of presences) e.app.delete(presence);
+
+  const messages = e.app.findRecordsByFilter("watch_messages", "roomId = {:roomId}", "", 0, 0, { roomId: roomId });
+  for (const chatMessage of messages) e.app.delete(chatMessage);
   e.app.delete(room);
 
   return e.json(200, { ok: true });

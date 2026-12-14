@@ -45,3 +45,12 @@ export const copyRoomLinkButton = document.querySelector('#copy-room-link');
 export const guestVolumeControls = document.querySelector('#guest-volume-controls');
 export const guestVolume = document.querySelector('#guest-volume');
 export const guestMute = document.querySelector('#guest-mute');
+
+export const chatPanel = document.querySelector('#chat-panel');
+export const chatMessages = document.querySelector('#chat-messages');
+export const chatForm = document.querySelector('#chat-form');
+export const chatInput = document.querySelector('#chat-input');
+export const chatStatus = document.querySelector('#chat-status');
+export const chatOpenButton = document.querySelector('#chat-open');
+export const chatCloseButton = document.querySelector('#chat-close');
+export const chatFullscreenOpenButton = document.querySelector('#chat-fullscreen-open');

@@ -45,6 +45,16 @@ cronAdd("watchparty-cleanup", "*/10 * * * *", () => {
       { roomId: room.id },
     );
     for (const presence of roomPresence) $app.delete(presence);
+
+    const roomMessages = $app.findRecordsByFilter(
+      "watch_messages",
+      "roomId = {:roomId}",
+      "",
+      0,
+      0,
+      { roomId: room.id },
+    );
+    for (const chatMessage of roomMessages) $app.delete(chatMessage);
     $app.delete(room);
   }
 });

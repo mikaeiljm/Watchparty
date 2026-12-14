@@ -42,6 +42,7 @@ import {
 } from './room.js';
 import { refreshRoomList, setJoinHandler } from './lobby.js';
 import { initFullscreen } from './fullscreen.js';
+import { initChat } from './chat.js';
 
 video.addEventListener('loadedmetadata', () => {
   if (!state.preloadedRoomState || state.roomJoined) return;
@@ -120,6 +121,7 @@ refreshRoomsButton.addEventListener('click', refreshRoomList);
 leaveRoomButton.addEventListener('click', leaveRoom);
 
 const fullscreenResizeObserver = initFullscreen();
+initChat();
 
 deleteRoomButton.addEventListener('click', deleteRoom);
 function joinPendingRoom() {
