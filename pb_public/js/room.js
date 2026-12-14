@@ -2,6 +2,7 @@ import {
   createRoomButton,
   deleteRoomButton,
   form,
+  identityEditor,
   input,
   inviteJoinButton,
   invitePanel,
@@ -143,6 +144,7 @@ function updateRoomUrl(id = '') {
 }
 
 function showInviteScreen(roomState) {
+  if (identityEditor) identityEditor.hidden = true;
   lobbyHome.hidden = true;
   invitePanel.hidden = false;
   const roomName = typeof roomState?.roomName === 'string' ? roomState.roomName.trim() : '';

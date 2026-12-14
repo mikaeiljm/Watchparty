@@ -1,12 +1,17 @@
 import * as dom from './dom.js';
 import { state } from './state.js';
 
+function activeRoomStatusElement() {
+  const inRoom = state.roomJoined && !state.roomEntryInProgress;
+  return inRoom ? dom.roomStatusLive : dom.roomStatusLobby;
+}
+
 export function updatePlayerPermissions() {
   const inRoom = state.roomJoined && !state.roomEntryInProgress;
   const guestInRoom = inRoom && !state.isRoomHost;
-  dom.roomIntro.hidden = !inRoom;
   dom.lobbyControls.hidden = inRoom;
   dom.roomPlayerView.hidden = !inRoom;
+  dom.roomInfoCard.hidden = !inRoom;
   dom.video.controls = !guestInRoom;
   dom.guestVolumeControls.hidden = !guestInRoom;
   dom.form.hidden = guestInRoom;
@@ -20,6 +25,9 @@ export function showStatus(message, isError = false) {
 }
 
 export function showRoomStatus(message, isError = false) {
-  dom.roomStatus.textContent = message;
-  dom.roomStatus.classList.toggle('error', isError);
+  for (const el of [dom.roomStatusLobby, dom.roomStatusLive, dom.inviteStatus]) {
+    if (!el) continue;
+    el.textContent = message;
+    el.classList.toggle('error', isError);
+  }
 }

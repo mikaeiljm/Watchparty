@@ -2,7 +2,7 @@
 <html lang="en" dir="ltr">
   <head>
     <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
     <meta name="theme-color" content="#10131c">
     <title>Watch Party</title>
     <link rel="stylesheet" href="/styles.css">
@@ -11,39 +11,49 @@
   </head>
   <body>
     <main class="page">
-      <header id="room-intro" class="intro" hidden>
-        <p class="eyebrow">WATCH PARTY · STEP 1</p>
-        <h1>Play a video</h1>
-        <p class="subtitle">Paste a direct video link (.mp4, .webm, .mkv, or .m3u8) or an Aparat page link to load it directly in your browser.</p>
+      <header class="site-header" aria-label="Watch Party">
+        <div class="site-brand">
+          <p class="eyebrow">WATCH PARTY</p>
+          <h1 class="site-title">Watch Party</h1>
+          <p class="site-tagline">Watch videos together in sync.</p>
+        </div>
+        <div class="identity-area">
+          <div id="identity-bar" class="identity-bar" aria-label="Your guest identity">
+            <span class="identity-label">Signed in as</span>
+            <span id="identity-name" class="identity-name">Guest</span>
+            <button id="identity-edit" type="button" class="secondary-button identity-edit-button">Edit</button>
+          </div>
+        </div>
       </header>
 
-      <section id="room-panel" class="room-card" aria-label="Watch party room">
-        <div id="lobby-controls">
-          <div id="lobby-home">
-            <div class="room-heading">
+      <div id="identity-editor" class="identity-editor card" hidden>
+        <div class="card-header">
+          <div>
+            <p class="eyebrow">PROFILE</p>
+            <h2 class="card-title">Display name</h2>
+          </div>
+        </div>
+        <label for="identity-name-input">Display name</label>
+        <div class="identity-editor-row">
+          <input id="identity-name-input" type="text" maxlength="24" autocomplete="nickname" placeholder="Guest-1">
+          <div class="identity-editor-actions">
+            <button id="identity-save" type="button" class="primary-button">Save name</button>
+            <button id="identity-cancel" type="button" class="secondary-button">Cancel</button>
+          </div>
+        </div>
+        <p class="identity-editor-hint">1-24 characters. Names starting with "Guest-" are reserved. Leave empty to restore your default name.</p>
+        <p id="identity-status" class="identity-status" role="status" aria-live="polite"></p>
+      </div>
+
+      <div id="lobby-controls">
+        <div id="lobby-home" class="lobby-home">
+          <section class="card" aria-labelledby="create-room-title">
+            <div class="card-header">
               <div>
-                <p class="eyebrow">WATCH TOGETHER</p>
-                <h2>Watch-party room</h2>
+                <p class="eyebrow">STEP 1</p>
+                <h2 id="create-room-title" class="card-title">Create a room</h2>
+                <p class="card-subtitle">Start a room and share the link with others.</p>
               </div>
-              <div class="room-heading-actions">
-                <div id="identity-bar" class="identity-bar" aria-label="Your guest identity">
-                  <span class="identity-label">Signed in as</span>
-                  <span id="identity-name" class="identity-name">Guest</span>
-                  <button id="identity-edit" type="button" class="identity-edit-button">Edit</button>
-                </div>
-                <button id="create-room" type="button">Create room</button>
-                <button id="join-room" type="button" hidden disabled>Join room</button>
-              </div>
-            </div>
-            <div id="identity-editor" class="identity-editor" hidden>
-              <label for="identity-name-input">Display name</label>
-              <div class="identity-editor-row">
-                <input id="identity-name-input" type="text" maxlength="24" autocomplete="nickname" placeholder="Guest-1">
-                <button id="identity-save" type="button">Save</button>
-                <button id="identity-cancel" type="button" class="secondary-button">Cancel</button>
-              </div>
-              <p class="identity-editor-hint">1-24 characters. Names starting with "Guest-" are reserved. Leave empty to restore your default name.</p>
-              <p id="identity-status" class="identity-status" role="status" aria-live="polite"></p>
             </div>
             <div class="room-setup-row">
               <div class="room-name-field">
@@ -53,79 +63,112 @@
               <fieldset class="room-visibility-field">
                 <legend>Room type</legend>
                 <div class="room-visibility-options">
-                  <label><input id="room-visibility-public" type="radio" name="room-visibility" value="public" checked required> Public</label>
-                  <label><input id="room-visibility-private" type="radio" name="room-visibility" value="private" required> Private</label>
+                  <label class="radio-option"><input id="room-visibility-public" type="radio" name="room-visibility" value="public" checked required> <span>Public</span></label>
+                  <label class="radio-option"><input id="room-visibility-private" type="radio" name="room-visibility" value="private" required> <span>Private</span></label>
                 </div>
                 <p class="room-visibility-hint">Private rooms are not listed. They can only be opened with an invite link.</p>
               </fieldset>
             </div>
-            <div class="room-lobby">
-              <div class="room-lobby-heading">
-                <h3>Active rooms</h3>
-                <button id="refresh-rooms" type="button">Refresh</button>
-              </div>
-              <p id="room-list-status" class="room-list-status" role="status" aria-live="polite">Loading active rooms…</p>
-              <ul id="room-list" class="room-list" aria-label="Active rooms"></ul>
+            <div class="card-actions">
+              <button id="create-room" type="button" class="primary-button">Create room</button>
+              <button id="join-room" type="button" class="secondary-button" hidden disabled>Join room</button>
             </div>
-          </div>
-          <section id="invite-panel" class="invite-panel" hidden aria-label="Room invitation">
-            <p class="eyebrow">WATCH PARTY</p>
-            <h2 id="invite-room-name" class="invite-room-name" hidden></h2>
-            <p class="invite-message">You've been invited to a watch party</p>
-            <button id="invite-join" class="invite-join-button" type="button" disabled>Join room</button>
-            <button id="invite-back" class="invite-back-link" type="button">Back to room list</button>
+            <p id="room-status" class="room-status" role="status" aria-live="polite">Create a room to invite others with a link.</p>
+            <div id="room-limit-action" class="room-limit-action" hidden>
+              <button id="open-existing-room" type="button" class="secondary-button">Open existing room</button>
+            </div>
+          </section>
+
+          <section class="card" aria-labelledby="active-rooms-title">
+            <div class="card-header card-header-row">
+              <div>
+                <p class="eyebrow">STEP 2</p>
+                <h2 id="active-rooms-title" class="card-title">Active rooms</h2>
+                <p class="card-subtitle">Join a public room that is already watching.</p>
+              </div>
+              <button id="refresh-rooms" type="button" class="secondary-button">Refresh</button>
+            </div>
+            <p id="room-list-status" class="room-list-status" role="status" aria-live="polite">Loading active rooms…</p>
+            <ul id="room-list" class="room-list" aria-label="Active rooms"></ul>
           </section>
         </div>
-        <p id="room-status" class="room-status" role="status" aria-live="polite">Create a room to invite others with a link.</p>
-        <div id="room-limit-action" class="room-limit-action" hidden>
-          <button id="open-existing-room" type="button">Open existing room</button>
+
+        <section id="invite-panel" class="invite-panel card" hidden aria-label="Room invitation">
+          <p class="eyebrow">ROOM INVITATION</p>
+          <h2 id="invite-room-name" class="invite-room-name" hidden></h2>
+          <p class="invite-message">You've been invited to a watch party</p>
+          <div class="card-actions">
+            <button id="invite-join" class="invite-join-button primary-button" type="button" disabled>Join room</button>
+          </div>
+          <p id="invite-status" class="room-status" role="status" aria-live="polite"></p>
+          <button id="invite-back" class="invite-back-link" type="button">Back to room list</button>
+        </section>
+      </div>
+
+      <section id="room-player-view" class="room-view" hidden aria-label="Room player">
+        <div class="card player-section-card">
+          <div class="card-header">
+            <div>
+              <p class="eyebrow">IN THE ROOM</p>
+              <h2 class="card-title">Video</h2>
+            </div>
+          </div>
+
+          <form id="video-form" class="url-form">
+            <label for="video-url">Video URL or direct media link</label>
+            <div class="url-row">
+              <input id="video-url" name="url" type="url" inputmode="url" autocomplete="url"
+                placeholder="https://example.com/video.mp4 or https://example.com/stream.m3u8" required>
+              <button id="play-button" type="submit" class="primary-button">Load video</button>
+            </div>
+          </form>
+
+          <section class="player-card" aria-label="Video player">
+            <div class="video-stage" id="video-stage">
+              <video id="video" controls playsinline preload="metadata"></video>
+              <button id="fullscreen-button" class="fullscreen-button secondary-button" type="button" aria-label="Enter fullscreen">Fullscreen</button>
+              <div id="fullscreen-controls" class="fullscreen-controls">
+                <div id="quality-control" class="quality-control" hidden>
+                  <label for="quality-selector">Quality</label>
+                  <select id="quality-selector" aria-label="Video quality"></select>
+                </div>
+                <div id="guest-volume-controls" class="guest-volume-controls" hidden>
+                  <button id="guest-mute" type="button" class="secondary-button" aria-label="Mute video">Mute</button>
+                  <label for="guest-volume">Volume</label>
+                  <input id="guest-volume" type="range" min="0" max="1" step="0.01" value="1" aria-label="Volume">
+                </div>
+              </div>
+            </div>
+            <p id="status" class="status" role="status" aria-live="polite">Enter a video URL to get started.</p>
+          </section>
+          <p class="note">The server requests video info only. Video playback is requested directly from the source in your browser.</p>
         </div>
+      </section>
+
+      <section id="room-info-card" class="card room-info-card" hidden aria-label="Room information">
+        <div class="card-header">
+          <div>
+            <p class="eyebrow">ROOM INFO</p>
+            <h2 class="card-title">Room details</h2>
+          </div>
+          <span id="room-type-badge" class="room-type-badge" hidden></span>
+        </div>
+        <p id="room-status-live" class="room-status" role="status" aria-live="polite"></p>
         <div id="room-share" class="room-share" hidden>
           <div class="room-share-heading">
             <label for="room-link">Share this room link</label>
-            <span id="room-type-badge" class="room-type-badge" hidden></span>
           </div>
           <div class="room-link-row">
             <input id="room-link" type="url" readonly>
-            <button id="copy-room-link" type="button">Copy link</button>
+            <button id="copy-room-link" type="button" class="secondary-button">Copy link</button>
           </div>
         </div>
         <div id="room-actions" class="room-actions" hidden>
-          <button id="leave-room" type="button" class="secondary-button">Leave Room</button>
-          <button id="delete-room" type="button" class="danger-button" hidden>Delete Room</button>
+          <button id="leave-room" type="button" class="secondary-button">Leave room</button>
+          <button id="delete-room" type="button" class="danger-button" hidden>Delete room</button>
         </div>
       </section>
 
-      <section id="room-player-view" hidden>
-        <form id="video-form" class="url-form">
-          <label for="video-url">Video URL or direct media link</label>
-          <div class="url-row">
-            <input id="video-url" name="url" type="url" inputmode="url" autocomplete="url"
-              placeholder="https://example.com/video.mp4 or https://example.com/stream.m3u8" required>
-            <button id="play-button" type="submit">Load video</button>
-          </div>
-        </form>
-
-        <section class="player-card" aria-label="Video player">
-          <div class="video-stage" id="video-stage">
-            <video id="video" controls playsinline preload="metadata"></video>
-            <button id="fullscreen-button" class="fullscreen-button" type="button" aria-label="Enter fullscreen">Fullscreen</button>
-            <div id="fullscreen-controls" class="fullscreen-controls">
-              <div id="quality-control" class="quality-control" hidden>
-                <label for="quality-selector">Quality</label>
-                <select id="quality-selector" aria-label="Video quality"></select>
-              </div>
-              <div id="guest-volume-controls" class="guest-volume-controls" hidden>
-                <button id="guest-mute" type="button" aria-label="Mute video">Mute</button>
-                <label for="guest-volume">Volume</label>
-                <input id="guest-volume" type="range" min="0" max="1" step="0.01" value="1" aria-label="Volume">
-              </div>
-            </div>
-          </div>
-          <p id="status" class="status" role="status" aria-live="polite">Enter a video URL to get started.</p>
-        </section>
-        <p class="note">The server requests video info only. Video playback is requested directly from the source in your browser.</p>
-      </section>
     </main>
   </body>
 </html>

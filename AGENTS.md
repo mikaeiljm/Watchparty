@@ -33,6 +33,8 @@
 - If PocketBase runs behind a reverse proxy, configure its Trusted proxy headers so `e.realIP()` sees the forwarded client IP. Only trust those headers when PocketBase is not directly reachable; otherwise `realIP()` can be spoofed.
 - `pb_hooks/cleanup.pb.js` owns both cron jobs: `watchparty-cleanup` every 10 minutes deletes presence older than 5 minutes, rooms created over 12 hours ago, and rooms with `last_activity_at` over 1 hour old (plus their presence), broadcasting `deleted` before removal; per-minute `watchparty-stale-playback` flips `playing` to false when `stateTimestamp` is over 60 seconds old and broadcasts the state. Cron handlers are isolated too; keep the work inside the callback and use `$app` there.
 
+- Every UI change must work on desktop and phones (responsive layout, touch targets, and no horizontal overflow).
+
 ## Data and migrations
 - Do not edit already-applied migrations; add a new timestamped file in `pb_migrations/` instead.
 - `watch_rooms` stores `created_at` (numeric milliseconds), `ownerIdHash`, `clientIpHash`, and `isPrivate` in addition to the host token hash and playback state; only hashes of the owner ID and client IP are stored. Existing rooms remain public (`isPrivate = false`).
