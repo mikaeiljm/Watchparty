@@ -1,9 +1,10 @@
 /// <reference path="../pb_data/types.d.ts" />
 
-cronAdd("watchparty-cleanup", "0 * * * *", () => {
+cronAdd("watchparty-cleanup", "*/10 * * * *", () => {
   const now = Date.now();
   const presenceCutoff = now - 5 * 60 * 1000;
-  const roomCutoff = now - 24 * 60 * 60 * 1000;
+  const lifetimeCutoff = now - 12 * 60 * 60 * 1000;
+  const idleCutoff = now - 60 * 60 * 1000;
 
   const stalePresence = $app.findRecordsByFilter(
     "watch_room_presence",
@@ -17,13 +18,24 @@ cronAdd("watchparty-cleanup", "0 * * * *", () => {
 
   const staleRooms = $app.findRecordsByFilter(
     "watch_rooms",
-    "last_activity_at < {:cutoff}",
+    "created_at < {:lifetimeCutoff} || last_activity_at < {:idleCutoff}",
     "",
     0,
     0,
-    { cutoff: roomCutoff },
+    { lifetimeCutoff: lifetimeCutoff, idleCutoff: idleCutoff },
   );
   for (const room of staleRooms) {
+    const topic = "watchparty-room-" + room.id;
+    const message = new SubscriptionMessage({
+      name: topic,
+      data: JSON.stringify({ roomId: room.id, deleted: true }),
+    });
+    const clients = $app.subscriptionsBroker().clients();
+    for (const clientId in clients) {
+      const client = clients[clientId];
+      if (client.hasSubscription(topic)) client.send(message);
+    }
+
     const roomPresence = $app.findRecordsByFilter(
       "watch_room_presence",
       "roomId = {:roomId}",

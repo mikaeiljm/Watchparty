@@ -1,0 +1,77 @@
+/// <reference path="../../pb_data/types.d.ts" />
+
+// Test-only routes. tests/api.test.js copies this file into a temporary hooks
+// directory; it is never loaded by the production pb_hooks directory.
+
+routerAdd("POST", "/api/watchparty/test/cleanup", (e) => {
+  const jobs = $app.cron().jobs();
+  for (const job of jobs) {
+    if (job.id() === "watchparty-cleanup") {
+      job.run();
+      return e.json(200, { ok: true });
+    }
+  }
+  return e.json(500, { error: "watchparty-cleanup job not found." });
+});
+
+routerAdd("POST", "/api/watchparty/test/room", (e) => {
+  const body = e.requestInfo().body || {};
+  let room;
+  try {
+    room = $app.findRecordById("watch_rooms", String(body.roomId || ""));
+  } catch (_error) {
+    return e.json(404, { error: "Room not found." });
+  }
+
+  if (typeof body.createdAt === "number" && isFinite(body.createdAt)) {
+    room.set("created_at", body.createdAt);
+  }
+  if (typeof body.lastActivityAt === "number" && isFinite(body.lastActivityAt)) {
+    room.set("last_activity_at", body.lastActivityAt);
+  }
+  $app.save(room);
+  return e.json(200, { ok: true });
+});
+
+routerAdd("GET", "/api/watchparty/test/room", (e) => {
+  const roomId = e.request.url.query().get("roomId") || "";
+  let room;
+  try {
+    room = $app.findRecordById("watch_rooms", roomId);
+  } catch (_error) {
+    return e.json(404, { error: "Room not found." });
+  }
+
+  return e.json(200, {
+    roomId: room.id,
+    ownerIdHash: room.get("ownerIdHash") || "",
+    clientIpHash: room.get("clientIpHash") || "",
+    createdAt: Number(room.get("created_at")) || 0,
+    lastActivityAt: Number(room.get("last_activity_at")) || 0,
+  });
+});
+
+routerAdd("GET", "/api/watchparty/test/stats", (e) => {
+  const query = e.request.url.query();
+  const ownerIdHash = query.get("ownerIdHash") || "";
+  const roomId = query.get("roomId") || "";
+
+  const rooms = ownerIdHash
+    ? $app.findRecordsByFilter("watch_rooms", "ownerIdHash = {:ownerIdHash}", "", 0, 0, { ownerIdHash: ownerIdHash })
+    : $app.findRecordsByFilter("watch_rooms", "1=1", "", 0, 0);
+  const presence = roomId
+    ? $app.findRecordsByFilter("watch_room_presence", "roomId = {:roomId}", "", 0, 0, { roomId: roomId })
+    : $app.findRecordsByFilter("watch_room_presence", "1=1", "", 0, 0);
+
+  return e.json(200, { rooms: rooms.length, presence: presence.length });
+});
+
+routerAdd("POST", "/api/watchparty/test/reset", (e) => {
+  const presence = $app.findRecordsByFilter("watch_room_presence", "1=1", "", 0, 0);
+  for (const record of presence) $app.delete(record);
+
+  const rooms = $app.findRecordsByFilter("watch_rooms", "1=1", "", 0, 0);
+  for (const record of rooms) $app.delete(record);
+
+  return e.json(200, { ok: true });
+});

@@ -9,6 +9,11 @@ can play locally.
 1. **Create the room (host window)**
    - Enter a room name and select **Create room**.
    - Confirm the share link appears and the status says you are the host.
+   - Create-limit check: while this room is still open, return to the lobby in
+     the same browser profile and select **Create room** again. Confirm the
+     Persian message and the **باز کردن اتاق موجود** button appear. Select the
+     button and confirm it returns to the existing room without creating a
+     second one.
 
 2. **Load and play (host window)**
    - Paste the video URL and select **Load video**.

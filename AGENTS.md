@@ -12,7 +12,7 @@
 - Run from the repo root so PocketBase finds `pb_public/`, `pb_hooks/`, and `pb_data/`.
 - `./pocketbase serve` serves the app at <http://127.0.0.1:8090>; use `--http 127.0.0.1:8091` if the port is busy.
 - `serve` applies migrations automatically; `./pocketbase migrate up` applies them manually.
-- Run API tests with `node --test tests/` (Node 18+). The suite starts its own PocketBase on a free port with a temporary `--dir` plus explicit `--hooksDir`, `--migrationsDir`, and `--publicDir`, then stops it and removes the temp dir. It requires `./pocketbase` and must not depend on Aparat or network access.
+- Run API tests with `node --test tests/` (Node 18+). The suite starts its own PocketBase on a free port with a temporary `--dir` plus explicit `--hooksDir`, `--migrationsDir`, and `--publicDir`, then stops it and removes the temp dirs. It copies `pb_hooks/` into a temporary hooks dir and adds `tests/fixtures/api-hooks.pb.js` so it can trigger cleanup and inspect room metadata. Keep test-only routes in that fixture, never in `pb_hooks/`. It requires `./pocketbase` and must not depend on Aparat or network access.
 - Smoke-test with a running server:
   - `curl -s http://127.0.0.1:8090/api/health`
   - `curl -s http://127.0.0.1:8090/api/watchparty/rooms`
@@ -26,10 +26,13 @@
 - `pb_hooks/resolve.pb.js` owns the generic `GET /api/watchparty/resolve` route. Aparat-specific parsing and API logic belong in `pb_hooks/providers/aparat.js`.
 - Supported sources are only direct HTTP(S) `.mp4`, `.webm`, `.mkv`, `.m3u8` links and Aparat `/v/HASH` page links. Do not add YouTube or other extractors unless explicitly requested.
 - `pb_hooks/rooms.pb.js` owns rooms and realtime sync. Preserve host-token checks, the `watchparty-room-<roomId>` topic, the 5s host heartbeat, 10s guest presence, and >1.5s drift correction.
-- `pb_hooks/cleanup.pb.js` owns both cron jobs: hourly `watchparty-cleanup` deletes presence older than 5 minutes and rooms idle for over 24 hours (plus their presence); per-minute `watchparty-stale-playback` flips `playing` to false when `stateTimestamp` is over 60 seconds old and broadcasts the state. Cron handlers are isolated too; keep the work inside the callback and use `$app` there.
+- Room creation runs in one `e.app.runInTransaction` and stores only SHA-256 hashes of the browser `ownerId` (`ownerIdHash`) and `e.realIP()` (`clientIpHash`). It allows one live room per owner and three per client IP, returning `409` with the existing `roomId` or `429`, and rolls back the insert on rejection. A room is live while `created_at` is within 12 hours and `last_activity_at` is within 1 hour.
+- If PocketBase runs behind a reverse proxy, configure its Trusted proxy headers so `e.realIP()` sees the forwarded client IP. Only trust those headers when PocketBase is not directly reachable; otherwise `realIP()` can be spoofed.
+- `pb_hooks/cleanup.pb.js` owns both cron jobs: `watchparty-cleanup` every 10 minutes deletes presence older than 5 minutes, rooms created over 12 hours ago, and rooms with `last_activity_at` over 1 hour old (plus their presence), broadcasting `deleted` before removal; per-minute `watchparty-stale-playback` flips `playing` to false when `stateTimestamp` is over 60 seconds old and broadcasts the state. Cron handlers are isolated too; keep the work inside the callback and use `$app` there.
 
 ## Data and migrations
 - Do not edit already-applied migrations; add a new timestamped file in `pb_migrations/` instead.
+- `watch_rooms` stores `created_at` (numeric milliseconds), `ownerIdHash`, and `clientIpHash` in addition to the host token hash and playback state; only hashes of the owner ID and client IP are stored.
 - `watch_rooms` and `watch_room_presence` have locked collection API rules; access them through the custom routes, not direct collection APIs.
 - `docs/sample.json` is only a captured Aparat API example, not runtime input.
 - Keep `.gitignore` covering `/pocketbase`, `/pb_data/`, and `/node_modules/`.

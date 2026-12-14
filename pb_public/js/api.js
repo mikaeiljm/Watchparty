@@ -6,7 +6,12 @@ export async function requestJson(path, options = {}) {
   } catch {
     result = {};
   }
-  if (!response.ok) throw new Error(result.error || `The server returned HTTP ${response.status}.`);
+  if (!response.ok) {
+    const error = new Error(result.error || `The server returned HTTP ${response.status}.`);
+    error.status = response.status;
+    error.data = result;
+    throw error;
+  }
   return result;
 }
 

@@ -9,6 +9,7 @@ import {
   input,
   joinRoomButton,
   leaveRoomButton,
+  openExistingRoomButton,
   qualitySelector,
   refreshRoomsButton,
   roomLink,
@@ -24,6 +25,7 @@ import {
   enterRoom,
   hasRoomJoinedMarker,
   leaveRoom,
+  openExistingRoom,
   prepareRoomLink,
   restoreRoomEntryUi,
 } from './room.js';
@@ -102,6 +104,7 @@ form.addEventListener('submit', async (event) => {
 });
 
 createRoomButton.addEventListener('click', createRoom);
+openExistingRoomButton.addEventListener('click', openExistingRoom);
 refreshRoomsButton.addEventListener('click', refreshRoomList);
 leaveRoomButton.addEventListener('click', leaveRoom);
 

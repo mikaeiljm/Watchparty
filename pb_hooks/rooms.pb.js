@@ -1,26 +1,96 @@
 /// <reference path="../pb_data/types.d.ts" />
 
 routerAdd("POST", "/api/watchparty/rooms/create", (e) => {
-  const collection = e.app.findCollectionByNameOrId("watch_rooms");
   const body = e.requestInfo().body || {};
   const roomName = typeof body.roomName === "string" ? body.roomName.trim() : "";
   if (roomName.length > 80) return e.json(400, { error: "Room names must be 80 characters or fewer." });
+
+  const ownerId = typeof body.ownerId === "string" ? body.ownerId : "";
+  if (!/^[a-f0-9]{32}$/i.test(ownerId)) {
+    return e.json(400, { error: "A valid owner ID is required." });
+  }
+
+  const ownerIdHash = $security.sha256(ownerId);
+  const clientIpHash = $security.sha256(e.realIP());
   const hostToken = $security.randomString(48);
   const now = Date.now();
-  const room = new Record(collection, {
-    hostTokenHash: $security.sha256(hostToken),
-    originalVideoUrl: "",
-    playing: false,
-    position: 0,
-    stateTimestamp: now,
-    last_activity_at: now,
-    roomName: roomName,
-  });
+  const lifetimeCutoff = now - 12 * 60 * 60 * 1000;
+  const idleCutoff = now - 60 * 60 * 1000;
 
-  e.app.save(room);
+  let roomId = "";
+  let limitExceeded = null;
+
+  try {
+    e.app.runInTransaction((txApp) => {
+      const collection = txApp.findCollectionByNameOrId("watch_rooms");
+      const room = new Record(collection, {
+        hostTokenHash: $security.sha256(hostToken),
+        originalVideoUrl: "",
+        playing: false,
+        position: 0,
+        stateTimestamp: now,
+        last_activity_at: now,
+        created_at: now,
+        ownerIdHash: ownerIdHash,
+        clientIpHash: clientIpHash,
+        roomName: roomName,
+      });
+
+      // Save first so concurrent creates serialize on SQLite's write lock.
+      // If either limit is exceeded, the thrown error rolls this insert back.
+      txApp.save(room);
+
+      const liveFilter = "created_at >= {:lifetimeCutoff} && last_activity_at >= {:idleCutoff}";
+      const ownerRooms = txApp.findRecordsByFilter(
+        "watch_rooms",
+        "ownerIdHash = {:ownerIdHash} && " + liveFilter,
+        "-created_at",
+        0,
+        0,
+        { ownerIdHash: ownerIdHash, lifetimeCutoff: lifetimeCutoff, idleCutoff: idleCutoff },
+      );
+      if (ownerRooms.length > 1) {
+        const existing = ownerRooms.find((record) => record.id !== room.id);
+        limitExceeded = {
+          status: 409,
+          error: "This browser already has an active room. Open it instead of creating another one.",
+          roomId: existing ? existing.id : "",
+        };
+        throw new Error("watchparty-owner-limit");
+      }
+
+      const ipRooms = txApp.findRecordsByFilter(
+        "watch_rooms",
+        "clientIpHash = {:clientIpHash} && " + liveFilter,
+        "",
+        0,
+        0,
+        { clientIpHash: clientIpHash, lifetimeCutoff: lifetimeCutoff, idleCutoff: idleCutoff },
+      );
+      if (ipRooms.length > 3) {
+        limitExceeded = {
+          status: 429,
+          error: "Too many active rooms from this IP address. Try again after an existing room expires or is deleted.",
+        };
+        throw new Error("watchparty-ip-limit");
+      }
+
+      roomId = room.id;
+    });
+  } catch (error) {
+    if (!limitExceeded) throw error;
+  }
+
+  if (limitExceeded) {
+    const payload = { error: limitExceeded.error };
+    if (limitExceeded.roomId) payload.roomId = limitExceeded.roomId;
+    return e.json(limitExceeded.status, payload);
+  }
+
+  if (!roomId) return e.json(500, { error: "Could not create the room." });
 
   return e.json(200, {
-    roomId: room.id,
+    roomId: roomId,
     roomName: roomName,
     hostToken: hostToken,
     originalVideoUrl: "",
@@ -43,17 +113,19 @@ routerAdd("GET", "/api/watchparty/rooms", (e) => {
   }
 
   const pageSize = Math.min(limit, 50);
-  const cutoff = Date.now() - 24 * 60 * 60 * 1000;
+  const now = Date.now();
+  const lifetimeCutoff = now - 12 * 60 * 60 * 1000;
+  const activityCutoff = now - 60 * 60 * 1000;
   const records = e.app.findRecordsByFilter(
     "watch_rooms",
-    "last_activity_at >= {:cutoff}",
+    "created_at >= {:lifetimeCutoff} && last_activity_at >= {:activityCutoff}",
     "-last_activity_at",
     pageSize + 1,
     offset,
-    { cutoff: cutoff },
+    { lifetimeCutoff: lifetimeCutoff, activityCutoff: activityCutoff },
   );
   const hasMore = records.length > pageSize;
-  const presenceCutoff = Date.now() - 30 * 1000;
+  const presenceCutoff = now - 30 * 1000;
   const rooms = records.slice(0, pageSize).map((room) => ({
     roomId: room.id,
     roomName: room.get("roomName") || "",
@@ -163,10 +235,6 @@ routerAdd("POST", "/api/watchparty/rooms/{roomId}/delete", (e) => {
     return e.json(403, { error: "Only this room's host can delete it." });
   }
 
-  const presences = e.app.findRecordsByFilter("watch_room_presence", "roomId = {:roomId}", "", 0, 0, { roomId: roomId });
-  for (const presence of presences) e.app.delete(presence);
-  e.app.delete(room);
-
   const topic = "watchparty-room-" + roomId;
   const message = new SubscriptionMessage({
     name: topic,
@@ -177,6 +245,10 @@ routerAdd("POST", "/api/watchparty/rooms/{roomId}/delete", (e) => {
     const client = clients[clientId];
     if (client.hasSubscription(topic)) client.send(message);
   }
+
+  const presences = e.app.findRecordsByFilter("watch_room_presence", "roomId = {:roomId}", "", 0, 0, { roomId: roomId });
+  for (const presence of presences) e.app.delete(presence);
+  e.app.delete(room);
 
   return e.json(200, { ok: true });
 });
@@ -191,7 +263,8 @@ routerAdd("GET", "/api/watchparty/rooms/{roomId}", (e) => {
 
   const now = Date.now();
   const lastActivityAt = Number(room.get("last_activity_at")) || 0;
-  const active = now - lastActivityAt < 24 * 60 * 60 * 1000;
+  const createdAt = Number(room.get("created_at")) || 0;
+  const active = createdAt >= now - 12 * 60 * 60 * 1000 && now - lastActivityAt < 60 * 60 * 1000;
   const stateTimestamp = Number(room.get("stateTimestamp")) || 0;
   const playing = room.getBool("playing") && now - stateTimestamp <= 60 * 1000;
 

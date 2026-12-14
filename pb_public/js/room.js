@@ -4,6 +4,8 @@ import {
   form,
   input,
   joinRoomButton,
+  openExistingRoomButton,
+  roomLimitAction,
   roomLink,
   roomNameInput,
   roomShare,
@@ -20,6 +22,48 @@ import {
   sendRoomCommand,
 } from './sync.js';
 import { refreshRoomList } from './lobby.js';
+
+let fallbackRoomOwnerId = '';
+
+function getRoomOwnerId() {
+  if (fallbackRoomOwnerId) return fallbackRoomOwnerId;
+
+  let ownerId = '';
+  try {
+    ownerId = localStorage.getItem('watch-party-owner-id') || '';
+  } catch {
+    // Generate an in-memory identifier when storage is unavailable.
+  }
+  if (/^[a-f0-9]{32}$/i.test(ownerId)) {
+    fallbackRoomOwnerId = ownerId;
+    return ownerId;
+  }
+
+  const bytes = new Uint8Array(16);
+  if (window.crypto?.getRandomValues) {
+    window.crypto.getRandomValues(bytes);
+  } else {
+    for (let i = 0; i < bytes.length; i++) bytes[i] = Math.floor(Math.random() * 256);
+  }
+  ownerId = Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('');
+  fallbackRoomOwnerId = ownerId;
+  try {
+    localStorage.setItem('watch-party-owner-id', ownerId);
+  } catch {
+    // The identifier remains valid for this page session.
+  }
+  return ownerId;
+}
+
+function hideExistingRoomAction() {
+  roomLimitAction.hidden = true;
+  delete openExistingRoomButton.dataset.roomId;
+}
+
+function showExistingRoomAction(roomId) {
+  openExistingRoomButton.dataset.roomId = roomId;
+  roomLimitAction.hidden = false;
+}
 
 function getRoomParticipantId() {
   let participantId = '';
@@ -127,6 +171,7 @@ export function finishRoomExit(id, message) {
   joinRoomButton.hidden = true;
   joinRoomButton.disabled = true;
   roomShare.hidden = true;
+  hideExistingRoomAction();
   form.hidden = false;
   updatePlayerPermissions();
   updateRoomUrl();
@@ -204,6 +249,7 @@ export function restoreRoomEntryUi(id, reason, canRetry) {
   joinRoomButton.textContent = canRetry ? 'تلاش دوباره برای ورود به اتاق' : 'ورود به اتاق';
   form.hidden = false;
   roomShare.hidden = true;
+  hideExistingRoomAction();
 
   if (canRetry) {
     showRoomStatus(`ورود به اتاق ناموفق بود (${reason}). دوباره تلاش کنید یا از صفحه اصلی اتاق جدید بسازید.`, true);
@@ -268,6 +314,7 @@ export async function enterRoom(id, token = '') {
   }
 
   state.roomEntryInProgress = true;
+  hideExistingRoomAction();
   updateRoomUrl(id);
   state.pendingRoomId = id;
   joinRoomButton.disabled = true;
@@ -306,12 +353,13 @@ export async function enterRoom(id, token = '') {
 
 export async function createRoom() {
   createRoomButton.disabled = true;
+  hideExistingRoomAction();
   showRoomStatus('Creating a room…');
   try {
     const created = await requestJson('/api/watchparty/rooms/create', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ roomName: roomNameInput.value.trim() }),
+      body: JSON.stringify({ roomName: roomNameInput.value.trim(), ownerId: getRoomOwnerId() }),
     });
     const storageKey = `watch-party-host:${created.roomId}`;
     state.roomHostToken = created.hostToken;
@@ -331,10 +379,24 @@ export async function createRoom() {
     }
     refreshRoomList();
   } catch (error) {
-    showRoomStatus(`Could not create a room: ${error.message}`, true);
+    if (error.status === 409 && error.data?.roomId) {
+      showExistingRoomAction(error.data.roomId);
+      showRoomStatus('شما یک اتاق فعال دارید. برای ورود به آن، دکمهٔ «باز کردن اتاق موجود» را بزنید.', true);
+    } else if (error.status === 429) {
+      showRoomStatus('تعداد اتاق‌های فعال از این شبکه به سقف مجاز رسیده است. لطفاً بعداً دوباره تلاش کنید.', true);
+    } else {
+      showRoomStatus(`Could not create a room: ${error.message}`, true);
+    }
   } finally {
     createRoomButton.disabled = false;
   }
+}
+
+export function openExistingRoom() {
+  const roomId = openExistingRoomButton.dataset.roomId || '';
+  if (!/^[a-z0-9]{15}$/i.test(roomId)) return;
+  hideExistingRoomAction();
+  enterRoom(roomId);
 }
 
 export async function prepareRoomLink(id) {

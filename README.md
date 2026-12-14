@@ -59,10 +59,13 @@ node --test tests/
 ```
 
 The suite starts a real PocketBase on a free port with a temporary `--dir` and
-passes `--hooksDir`, `--migrationsDir`, and `--publicDir`. It stops the server
-and deletes the temporary directory when finished. The tests only exercise local
-API routes; invalid resolver cases do not contact Aparat or any other external
-service.
+passes `--hooksDir`, `--migrationsDir`, and `--publicDir`. It copies `pb_hooks/`
+into a temporary hooks directory and adds `tests/fixtures/api-hooks.pb.js` so it
+can trigger the cleanup cron and inspect stored room metadata. Test-only routes
+never load from the production `pb_hooks/` directory. The suite stops the server
+and deletes the temporary directories when finished. The tests only exercise
+local API routes; invalid resolver cases do not contact Aparat or any other
+external service.
 
 For browser playback, sync, fullscreen, and leaving-room checks, see
 [`docs/manual-test.md`](docs/manual-test.md).
@@ -87,13 +90,15 @@ pb_public/            Frontend served by PocketBase
 pb_hooks/
   resolve.pb.js       Generic resolver route: GET /api/watchparty/resolve
   rooms.pb.js         Room API and realtime subscription rules
-  cleanup.pb.js       Hourly cleanup and per-minute stale-playback cron jobs
+  cleanup.pb.js       Ten-minute cleanup and per-minute stale-playback cron jobs
   providers/
     aparat.js         Aparat URL parsing and Aparat API resolution
 pb_migrations/        Collection migrations for rooms and presence
 pb_data/              PocketBase runtime data (ignored by Git, created on first run)
 tests/
   api.test.js         Node API tests (start a temporary PocketBase)
+  fixtures/
+    api-hooks.pb.js   Test-only cleanup and metadata routes, copied into temp hooks
 docs/
   sample.json         Captured example of an Aparat video-info API response
   manual-test.md      Two-browser manual checklist
@@ -103,7 +108,9 @@ pocketbase            PocketBase 0.43.0 executable (ignored by Git, not committe
 ## Using the app
 
 1. From the lobby, optionally enter a room name (up to 80 characters) and select
-   **Create room**. The host receives a share link.
+   **Create room**. The host receives a share link. If this browser already has
+   a live room, the lobby shows a Persian message and a **باز کردن اتاق موجود**
+   button that opens that room instead of creating another one.
 2. As host, enter a direct media link or an Aparat page link.
 3. Share the room link (`?room=<roomId>`) with guests. Guests open the link and
    select **ورود به اتاق** to join.
@@ -127,6 +134,23 @@ The resolver currently supports Aparat page links only.
 - The plaintext host token is returned once to the creating browser, which keeps
   it in `localStorage` under `watch-party-host:<roomId>`. It is not included in
   the share link or in room state responses.
+- The same browser also sends a random 32-character owner ID, kept in
+  `localStorage` under `watch-party-owner-id`. The server stores only its
+  SHA-256 hash in `ownerIdHash`; the plaintext owner ID is never stored.
+- The server stores only the SHA-256 hash of the client IP from `e.realIP()` in
+  `clientIpHash`. No plaintext IP address is written to `watch_rooms`.
+- Room creation allows one live room per owner ID and three live rooms per client
+  IP. A second room for the same owner returns `409` with `{ error, roomId }`;
+  the lobby shows the Persian message and the **باز کردن اتاق موجود** button.
+  A fourth live room from the same IP returns `429`. The limit checks and the
+  insert run in one transaction, so a rejected request leaves no room behind.
+- A room is live for these limits while it is younger than 12 hours and its
+  `last_activity_at` is within the last hour.
+- If PocketBase runs behind a reverse proxy, configure its Trusted proxy headers
+  in Settings so `e.realIP()` receives the forwarded client IP. Only trust proxy
+  headers when PocketBase itself is not directly reachable, because clients can
+  spoof those headers otherwise. Without a trusted proxy, `e.realIP()` falls back
+  to the socket's remote IP.
 - Host-only routes require the token: `POST /api/watchparty/rooms/{roomId}/command`
   and `POST /api/watchparty/rooms/{roomId}/delete`. Requests without the matching
   token are rejected.
@@ -137,7 +161,8 @@ The resolver currently supports Aparat page links only.
 ### State updates and realtime
 
 - `GET /api/watchparty/rooms/{roomId}` returns the room's original video URL,
-  playing state, position, `stateTimestamp`, and current `serverNow`.
+  playing state, position, `stateTimestamp`, current `serverNow`, and an `active`
+  flag based on the 12-hour lifetime and 1-hour activity cutoffs.
 - Host commands are sent to `POST /api/watchparty/rooms/{roomId}/command` with
   actions `setVideo`, `play`, `pause`, `seek`, or `heartbeat`.
 - After a valid command, the server saves the new state and broadcasts it on the
@@ -145,8 +170,9 @@ The resolver currently supports Aparat page links only.
 - Guests subscribe to that topic through PocketBase's `/api/realtime` endpoint.
   The hook only permits subscriptions to room topics that belong to an existing
   room.
-- When a room is deleted, the server also broadcasts a `deleted` event so
-  connected guests leave the room view.
+- When a room is deleted by its host or by cleanup, the server broadcasts a
+  `deleted` event before removing the room record so connected guests leave the
+  room view.
 
 ### Playback drift and presence
 
@@ -162,11 +188,15 @@ The resolver currently supports Aparat page links only.
   the participant's `lastSeenAt`.
 - The active-room list counts a participant as online when `lastSeenAt` is within
   the last 30 seconds.
-- `GET /api/watchparty/rooms` lists rooms whose `last_activity_at` is within the
-  last 24 hours, newest activity first. The default page size is 20, the maximum
-  is 50, and `offset` is capped at 10000.
+- `GET /api/watchparty/rooms` lists rooms created within the last 12 hours whose
+  `last_activity_at` is within the last hour, newest activity first. The default
+  page size is 20, the maximum is 50, and `offset` is capped at 10000.
 - `POST /api/watchparty/rooms/{roomId}/leave` removes the caller's presence and
   is idempotent. Deleting a room removes its presence records and the room itself.
+- `pb_hooks/cleanup.pb.js` runs every 10 minutes. It deletes presence records
+  older than 5 minutes, rooms created more than 12 hours ago even if they are
+  still being watched, and rooms whose `last_activity_at` is older than 1 hour
+  (including rooms that were never joined).
 
 ### Authorization model
 
@@ -179,13 +209,18 @@ the custom routes in `pb_hooks/rooms.pb.js`.
 - **Public room list:** `GET /api/watchparty/rooms` is unauthenticated and lists
   active rooms, including their IDs, names, last activity, and online count.
   Anyone who can reach the server can discover and join listed rooms.
-- **Cleanup runs hourly, not immediately:** `pb_hooks/cleanup.pb.js` deletes
-  presence records with `lastSeenAt` older than 5 minutes and rooms with
-  `last_activity_at` older than 24 hours, together with their presence records.
-  Because the job runs once an hour, stale records can remain until the next
-  hourly run, and deleted rooms cannot be recovered.
-- **No app-level rate limiting:** the custom routes do not add rate limits or
-  quotas for room creation, resolver requests, commands, or presence updates.
+- **Cleanup runs every 10 minutes, not immediately:** `pb_hooks/cleanup.pb.js`
+  deletes presence records with `lastSeenAt` older than 5 minutes, rooms created
+  more than 12 hours ago, and rooms with `last_activity_at` older than 1 hour,
+  together with their presence records. It broadcasts a `deleted` event before
+  removal. Because the job runs every 10 minutes, expired records can remain
+  until the next run, and deleted rooms cannot be recovered.
+- **No general rate limiting:** the custom routes do not rate-limit resolver
+  requests, commands, or presence updates. Room creation has only the
+  per-browser and per-IP caps described above.
+- **Shared client IPs:** the three-room limit is per client IP, so users behind
+  the same NAT or proxy share that quota unless a trusted proxy supplies distinct
+  client IPs.
 - **Limited source support:** only direct media links and Aparat page links are
   supported. Other page links, including YouTube, are not resolved.
 - **No video proxy:** playback goes directly from the browser to Aparat or the

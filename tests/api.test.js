@@ -1,6 +1,7 @@
 const { test, before, after } = require("node:test");
 const assert = require("node:assert/strict");
 const { spawn } = require("node:child_process");
+const crypto = require("node:crypto");
 const fs = require("node:fs");
 const net = require("node:net");
 const os = require("node:os");
@@ -8,12 +9,15 @@ const path = require("node:path");
 
 const ROOT = path.resolve(__dirname, "..");
 const POCKETBASE = path.join(ROOT, "pocketbase");
+const TEST_HOOKS_SOURCE = path.join(ROOT, "tests", "fixtures", "api-hooks.pb.js");
 const DIRECT_VIDEO_URL = "https://example.com/video.mp4";
 const PARTICIPANT_ID = "0123456789abcdef0123456789abcdef";
 
 let server;
 let serverOutput = "";
 let dataDir;
+let tempHookRoot;
+let hooksDir;
 let baseUrl;
 
 function sleep(ms) {
@@ -67,10 +71,11 @@ function waitForExit(child, timeoutMs) {
   });
 }
 
-async function request(pathname, { method = "GET", body } = {}) {
+async function request(pathname, { method = "GET", body, headers = {} } = {}) {
+  const requestHeaders = body === undefined ? headers : { "Content-Type": "application/json", ...headers };
   const response = await fetch(`${baseUrl}${pathname}`, {
     method,
-    headers: body === undefined ? undefined : { "Content-Type": "application/json" },
+    headers: requestHeaders,
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   const text = await response.text();
@@ -88,13 +93,110 @@ async function request(pathname, { method = "GET", body } = {}) {
   };
 }
 
-async function createRoom(roomName = "Test room") {
+function hash(value) {
+  return crypto.createHash("sha256").update(value).digest("hex");
+}
+
+function randomOwnerId() {
+  return crypto.randomBytes(16).toString("hex");
+}
+
+async function createRoom(roomName = "Test room", ownerId = randomOwnerId()) {
   const response = await request("/api/watchparty/rooms/create", {
     method: "POST",
-    body: { roomName },
+    body: { roomName, ownerId },
   });
   assert.equal(response.status, 200, response.text);
-  return response.json;
+  return { ...response.json, ownerId };
+}
+
+async function openRealtime() {
+  const controller = new AbortController();
+  const response = await fetch(`${baseUrl}/api/realtime`, {
+    signal: controller.signal,
+    headers: { Accept: "text/event-stream" },
+  });
+  if (response.status !== 200) {
+    throw new Error(`Realtime connection failed with HTTP ${response.status}: ${await response.text()}`);
+  }
+
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  const events = [];
+  const waiters = [];
+  let buffer = "";
+
+  function dispatch(event, data) {
+    const message = { event, data };
+    events.push(message);
+    for (const waiter of waiters.slice()) {
+      let matches = false;
+      try {
+        matches = waiter.predicate(message);
+      } catch {
+        matches = false;
+      }
+      if (!matches) continue;
+      waiters.splice(waiters.indexOf(waiter), 1);
+      clearTimeout(waiter.timer);
+      waiter.resolve(message);
+    }
+  }
+
+  function processBlock(block) {
+    let event = "message";
+    const dataLines = [];
+    for (const rawLine of block.replace(/\r/g, "").split("\n")) {
+      if (rawLine.startsWith("event:")) event = rawLine.slice(6).trim();
+      else if (rawLine.startsWith("data:")) dataLines.push(rawLine.slice(5).trimStart());
+    }
+    if (dataLines.length) dispatch(event, dataLines.join("\n"));
+  }
+
+  (async () => {
+    try {
+      while (true) {
+        const { value, done } = await reader.read();
+        if (done) return;
+        buffer += decoder.decode(value, { stream: true });
+        let boundary;
+        while ((boundary = buffer.indexOf("\n\n")) !== -1) {
+          const block = buffer.slice(0, boundary);
+          buffer = buffer.slice(boundary + 2);
+          processBlock(block);
+        }
+      }
+    } catch (error) {
+      if (error.name !== "AbortError") {
+        // The waiting test will time out if the stream fails before an event.
+      }
+    }
+  })();
+
+  function waitFor(predicate, timeoutMs = 5000) {
+    const existing = events.find((message) => predicate(message));
+    if (existing) return Promise.resolve(existing);
+    return new Promise((resolve, reject) => {
+      const waiter = {
+        predicate,
+        resolve,
+        timer: setTimeout(() => {
+          const index = waiters.indexOf(waiter);
+          if (index !== -1) waiters.splice(index, 1);
+          reject(new Error("Timed out waiting for a realtime event."));
+        }, timeoutMs),
+      };
+      waiters.push(waiter);
+    });
+  }
+
+  return {
+    waitFor,
+    close() {
+      controller.abort();
+      reader.cancel().catch(() => {});
+    },
+  };
 }
 
 async function getRoom(roomId) {
@@ -141,6 +243,11 @@ before(async () => {
   );
 
   dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "watchparty-api-test-"));
+  tempHookRoot = fs.mkdtempSync(path.join(os.tmpdir(), "watchparty-hooks-test-"));
+  hooksDir = path.join(tempHookRoot, "pb_hooks");
+  fs.cpSync(path.join(ROOT, "pb_hooks"), hooksDir, { recursive: true });
+  fs.copyFileSync(TEST_HOOKS_SOURCE, path.join(hooksDir, "api-hooks.pb.js"));
+
   const port = await findFreePort();
   baseUrl = `http://127.0.0.1:${port}`;
 
@@ -153,7 +260,7 @@ before(async () => {
       "--dir",
       dataDir,
       "--hooksDir",
-      path.join(ROOT, "pb_hooks"),
+      hooksDir,
       "--migrationsDir",
       path.join(ROOT, "pb_migrations"),
       "--publicDir",
@@ -169,6 +276,11 @@ before(async () => {
   });
 
   await waitForHealth();
+
+  const testApi = await request("/api/watchparty/test/stats");
+  assert.equal(testApi.status, 200, `Test hooks were not loaded: ${testApi.text}`);
+  assert.match(testApi.contentType, /application\/json/);
+  assert.equal(typeof testApi.json.rooms, "number");
 });
 
 after(async () => {
@@ -180,6 +292,7 @@ after(async () => {
     }
   }
   if (dataDir) fs.rmSync(dataDir, { recursive: true, force: true });
+  if (tempHookRoot) fs.rmSync(tempHookRoot, { recursive: true, force: true });
 });
 
 test("creates a room and returns its initial state", async () => {
@@ -321,6 +434,260 @@ test("lists rooms and deletes a room only with the host token", async () => {
     assert.equal(findRoom(afterDelete.json.rooms, room.roomId), undefined);
     room = undefined;
   } finally {
+    await cleanupRoom(room);
+  }
+});
+
+test("requires a browser owner ID for room creation", async () => {
+  const response = await request("/api/watchparty/rooms/create", {
+    method: "POST",
+    body: { roomName: "missing-owner-test" },
+  });
+  assert.equal(response.status, 400, response.text);
+  assert.match(response.contentType, /application\/json/);
+  assert.equal(typeof response.json.error, "string");
+});
+
+test("stores only hashed owner and client IP metadata", async () => {
+  const ownerId = randomOwnerId();
+  let room;
+  try {
+    room = await createRoom("hashed-metadata-test", ownerId);
+
+    const metadata = await request(`/api/watchparty/test/room?roomId=${encodeURIComponent(room.roomId)}`);
+    assert.equal(metadata.status, 200, metadata.text);
+    assert.equal(metadata.json.ownerIdHash, hash(ownerId));
+    assert.notEqual(metadata.json.ownerIdHash, ownerId);
+    assert.ok(metadata.json.createdAt > 0, "created_at should be recorded");
+
+    const expectedIpHashes = new Set(["127.0.0.1", "::1", "::ffff:127.0.0.1"].map(hash));
+    assert.match(metadata.json.clientIpHash, /^[a-f0-9]{64}$/);
+    assert.ok(expectedIpHashes.has(metadata.json.clientIpHash), `unexpected client IP hash: ${metadata.json.clientIpHash}`);
+    assert.equal(room.ownerIdHash, undefined, "the create response should not leak stored hashes");
+  } finally {
+    await cleanupRoom(room);
+  }
+});
+
+test("allows one live room per browser owner ID", async () => {
+  const ownerId = randomOwnerId();
+  let first;
+  let afterDelete;
+  try {
+    first = await createRoom("owner-limit-first", ownerId);
+
+    const blocked = await request("/api/watchparty/rooms/create", {
+      method: "POST",
+      body: { roomName: "owner-limit-second", ownerId },
+    });
+    assert.equal(blocked.status, 409, blocked.text);
+    assert.match(blocked.contentType, /application\/json/);
+    assert.equal(blocked.json.roomId, first.roomId);
+
+    const stats = await request(`/api/watchparty/test/stats?ownerIdHash=${hash(ownerId)}`);
+    assert.equal(stats.status, 200, stats.text);
+    assert.equal(stats.json.rooms, 1, "the rejected create should be rolled back");
+
+    await cleanupRoom(first);
+    first = undefined;
+
+    afterDelete = await createRoom("owner-limit-after-delete", ownerId);
+    assert.notEqual(afterDelete.roomId, blocked.json.roomId);
+  } finally {
+    await cleanupRoom(first);
+    await cleanupRoom(afterDelete);
+  }
+});
+
+test("limits live rooms per client IP", async () => {
+  const reset = await request("/api/watchparty/test/reset", { method: "POST" });
+  assert.equal(reset.status, 200, reset.text);
+
+  const rooms = [];
+  try {
+    for (let index = 0; index < 3; index += 1) {
+      rooms.push(await createRoom(`ip-limit-${index}`, randomOwnerId()));
+    }
+
+    const blocked = await request("/api/watchparty/rooms/create", {
+      method: "POST",
+      body: { roomName: "ip-limit-blocked", ownerId: randomOwnerId() },
+    });
+    assert.equal(blocked.status, 429, blocked.text);
+    assert.match(blocked.contentType, /application\/json/);
+    assert.equal(typeof blocked.json.error, "string");
+
+    const stats = await request("/api/watchparty/test/stats");
+    assert.equal(stats.status, 200, stats.text);
+    assert.equal(stats.json.rooms, 3, "the rejected create should be rolled back");
+
+    await cleanupRoom(rooms.pop());
+    rooms.push(await createRoom("ip-limit-after-delete", randomOwnerId()));
+  } finally {
+    for (const room of rooms) await cleanupRoom(room);
+  }
+});
+
+test("cleanup deletes rooms 12 hours after creation even while active", async () => {
+  let room;
+  try {
+    room = await createRoom("lifetime-cleanup-test", randomOwnerId());
+    const now = Date.now();
+
+    const setTimes = await request("/api/watchparty/test/room", {
+      method: "POST",
+      body: {
+        roomId: room.roomId,
+        createdAt: now - 13 * 60 * 60 * 1000,
+        lastActivityAt: now,
+      },
+    });
+    assert.equal(setTimes.status, 200, setTimes.text);
+
+    const presence = await request(`/api/watchparty/rooms/${room.roomId}/presence`, {
+      method: "POST",
+      body: { participantId: PARTICIPANT_ID },
+    });
+    assert.equal(presence.status, 200, presence.text);
+
+    const cleanup = await request("/api/watchparty/test/cleanup", { method: "POST" });
+    assert.equal(cleanup.status, 200, cleanup.text);
+
+    const missing = await getRoom(room.roomId);
+    assert.equal(missing.status, 404, missing.text);
+
+    const stats = await request(`/api/watchparty/test/stats?roomId=${room.roomId}`);
+    assert.equal(stats.status, 200, stats.text);
+    assert.equal(stats.json.presence, 0);
+  } finally {
+    await cleanupRoom(room);
+  }
+});
+
+test("cleanup deletes rooms with no participant activity for an hour", async () => {
+  let idleRoom;
+  let keptRoom;
+  try {
+    const now = Date.now();
+    idleRoom = await createRoom("idle-cleanup-test", randomOwnerId());
+    keptRoom = await createRoom("idle-keep-test", randomOwnerId());
+
+    let response = await request("/api/watchparty/test/room", {
+      method: "POST",
+      body: {
+        roomId: idleRoom.roomId,
+        createdAt: now - 2 * 60 * 60 * 1000,
+        lastActivityAt: now - 2 * 60 * 60 * 1000,
+      },
+    });
+    assert.equal(response.status, 200, response.text);
+
+    response = await request("/api/watchparty/test/room", {
+      method: "POST",
+      body: {
+        roomId: keptRoom.roomId,
+        createdAt: now - 2 * 60 * 60 * 1000,
+        lastActivityAt: now,
+      },
+    });
+    assert.equal(response.status, 200, response.text);
+
+    const cleanup = await request("/api/watchparty/test/cleanup", { method: "POST" });
+    assert.equal(cleanup.status, 200, cleanup.text);
+
+    const missing = await getRoom(idleRoom.roomId);
+    assert.equal(missing.status, 404, missing.text);
+
+    const kept = await getRoom(keptRoom.roomId);
+    assert.equal(kept.status, 200, kept.text);
+    assert.equal(kept.json.active, true);
+  } finally {
+    await cleanupRoom(idleRoom);
+    await cleanupRoom(keptRoom);
+  }
+});
+
+test("hides rooms outside the 12-hour lifetime or 1-hour activity window", async () => {
+  const now = Date.now();
+  const expiredByAge = await createRoom("list-expired-age", randomOwnerId());
+  const expiredByIdle = await createRoom("list-expired-idle", randomOwnerId());
+  const live = await createRoom("list-live", randomOwnerId());
+
+  try {
+    for (const [room, createdAt, lastActivityAt] of [
+      [expiredByAge, now - 13 * 60 * 60 * 1000, now],
+      [expiredByIdle, now - 2 * 60 * 60 * 1000, now - 2 * 60 * 60 * 1000],
+      [live, now, now],
+    ]) {
+      const response = await request("/api/watchparty/test/room", {
+        method: "POST",
+        body: { roomId: room.roomId, createdAt, lastActivityAt },
+      });
+      assert.equal(response.status, 200, response.text);
+    }
+
+    const list = await request("/api/watchparty/rooms?limit=50");
+    assert.equal(list.status, 200, list.text);
+    assert.equal(findRoom(list.json.rooms, expiredByAge.roomId), undefined);
+    assert.equal(findRoom(list.json.rooms, expiredByIdle.roomId), undefined);
+    assert.ok(findRoom(list.json.rooms, live.roomId), "a live room should still be listed");
+
+    const agedState = await getRoom(expiredByAge.roomId);
+    assert.equal(agedState.status, 200, agedState.text);
+    assert.equal(agedState.json.active, false);
+
+    const idleState = await getRoom(expiredByIdle.roomId);
+    assert.equal(idleState.status, 200, idleState.text);
+    assert.equal(idleState.json.active, false);
+
+    const liveState = await getRoom(live.roomId);
+    assert.equal(liveState.status, 200, liveState.text);
+    assert.equal(liveState.json.active, true);
+  } finally {
+    await cleanupRoom(expiredByAge);
+    await cleanupRoom(expiredByIdle);
+    await cleanupRoom(live);
+  }
+});
+
+test("cleanup broadcasts deleted before removing a room", async () => {
+  let room;
+  let realtime;
+  try {
+    room = await createRoom("cleanup-realtime-test", randomOwnerId());
+    realtime = await openRealtime();
+
+    const connected = await realtime.waitFor((message) => message.event === "PB_CONNECT");
+    const connection = JSON.parse(connected.data);
+    assert.equal(typeof connection.clientId, "string");
+
+    const topic = `watchparty-room-${room.roomId}`;
+    const subscription = await request("/api/realtime", {
+      method: "POST",
+      body: { clientId: connection.clientId, subscriptions: [topic] },
+    });
+    assert.ok(subscription.status >= 200 && subscription.status < 300, subscription.text);
+
+    const now = Date.now();
+    const setTimes = await request("/api/watchparty/test/room", {
+      method: "POST",
+      body: {
+        roomId: room.roomId,
+        createdAt: now - 13 * 60 * 60 * 1000,
+        lastActivityAt: now,
+      },
+    });
+    assert.equal(setTimes.status, 200, setTimes.text);
+
+    const cleanup = await request("/api/watchparty/test/cleanup", { method: "POST" });
+    assert.equal(cleanup.status, 200, cleanup.text);
+
+    const event = await realtime.waitFor((message) => message.event === topic);
+    const payload = JSON.parse(event.data);
+    assert.equal(payload.roomId, room.roomId);
+    assert.equal(payload.deleted, true);
+  } finally {
+    if (realtime) realtime.close();
     await cleanupRoom(room);
   }
 });
