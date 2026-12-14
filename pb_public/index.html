@@ -25,8 +25,25 @@
                 <p class="eyebrow">WATCH TOGETHER</p>
                 <h2>Watch-party room</h2>
               </div>
-              <button id="create-room" type="button">Create room</button>
-              <button id="join-room" type="button" hidden disabled>Join room</button>
+              <div class="room-heading-actions">
+                <div id="identity-bar" class="identity-bar" aria-label="Your guest identity">
+                  <span class="identity-label">Signed in as</span>
+                  <span id="identity-name" class="identity-name">Guest</span>
+                  <button id="identity-edit" type="button" class="identity-edit-button">Edit</button>
+                </div>
+                <button id="create-room" type="button">Create room</button>
+                <button id="join-room" type="button" hidden disabled>Join room</button>
+              </div>
+            </div>
+            <div id="identity-editor" class="identity-editor" hidden>
+              <label for="identity-name-input">Display name</label>
+              <div class="identity-editor-row">
+                <input id="identity-name-input" type="text" maxlength="24" autocomplete="nickname" placeholder="Guest-1">
+                <button id="identity-save" type="button">Save</button>
+                <button id="identity-cancel" type="button" class="secondary-button">Cancel</button>
+              </div>
+              <p class="identity-editor-hint">1-24 characters. Names starting with "Guest-" are reserved. Leave empty to restore your default name.</p>
+              <p id="identity-status" class="identity-status" role="status" aria-live="polite"></p>
             </div>
             <div class="room-setup-row">
               <div class="room-name-field">

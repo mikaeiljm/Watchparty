@@ -741,3 +741,119 @@ test("rejects invalid resolver URLs without contacting external services", async
     assert.ok(response.json.error.length > 0, pathname);
   }
 });
+
+async function createGuest() {
+  const response = await request("/api/watchparty/guests", { method: "POST", body: {} });
+  assert.equal(response.status, 200, response.text);
+  return response.json;
+}
+
+async function guestSession(guestToken) {
+  return request("/api/watchparty/guests/session", {
+    method: "POST",
+    body: { guestToken },
+  });
+}
+
+async function setGuestName(guestToken, displayName) {
+  return request("/api/watchparty/guests/name", {
+    method: "POST",
+    body: { guestToken, displayName },
+  });
+}
+
+async function getGuestRecord(guestNumber) {
+  return request(`/api/watchparty/test/guest?guestNumber=${encodeURIComponent(String(guestNumber))}`);
+}
+
+test("creates a guest identity and stores only a token hash", async () => {
+  const guest = await createGuest();
+
+  assert.match(guest.guestToken, /^[A-Za-z0-9]{48}$/);
+  assert.equal(typeof guest.guestNumber, "number");
+  assert.ok(guest.guestNumber >= 1);
+  assert.equal(guest.displayName, `Guest-${guest.guestNumber}`);
+  assert.equal(guest.isDefault, true);
+
+  const record = await getGuestRecord(guest.guestNumber);
+  assert.equal(record.status, 200, record.text);
+  assert.equal(record.json.guestNumber, guest.guestNumber);
+  assert.equal(record.json.displayName, "");
+  assert.match(record.json.tokenHash, /^[a-f0-9]{64}$/);
+  assert.notEqual(record.json.tokenHash, guest.guestToken);
+});
+
+test("resolves an existing guest identity and rejects unknown tokens", async () => {
+  const guest = await createGuest();
+
+  const session = await guestSession(guest.guestToken);
+  assert.equal(session.status, 200, session.text);
+  assert.equal(session.json.guestNumber, guest.guestNumber);
+  assert.equal(session.json.displayName, `Guest-${guest.guestNumber}`);
+  assert.equal(session.json.isDefault, true);
+
+  const missing = await guestSession("A".repeat(48));
+  assert.equal(missing.status, 404, missing.text);
+  assert.equal(typeof missing.json.error, "string");
+
+  const bad = await guestSession("short");
+  assert.equal(bad.status, 400, bad.text);
+});
+
+test("assigns sequential guest numbers", async () => {
+  const first = await createGuest();
+  const second = await createGuest();
+  assert.equal(second.guestNumber, first.guestNumber + 1);
+  assert.notEqual(second.guestToken, first.guestToken);
+});
+
+test("updates guest display name and restores the default when cleared", async () => {
+  const guest = await createGuest();
+
+  const renamed = await setGuestName(guest.guestToken, "  Alice  ");
+  assert.equal(renamed.status, 200, renamed.text);
+  assert.equal(renamed.json.displayName, "Alice");
+  assert.equal(renamed.json.isDefault, false);
+
+  const session = await guestSession(guest.guestToken);
+  assert.equal(session.status, 200, session.text);
+  assert.equal(session.json.displayName, "Alice");
+  assert.equal(session.json.isDefault, false);
+
+  const cleared = await setGuestName(guest.guestToken, "   ");
+  assert.equal(cleared.status, 200, cleared.text);
+  assert.equal(cleared.json.displayName, `Guest-${guest.guestNumber}`);
+  assert.equal(cleared.json.isDefault, true);
+
+  const afterClear = await guestSession(guest.guestToken);
+  assert.equal(afterClear.status, 200, afterClear.text);
+  assert.equal(afterClear.json.displayName, `Guest-${guest.guestNumber}`);
+  assert.equal(afterClear.json.isDefault, true);
+});
+
+test("validates guest display names", async () => {
+  const guest = await createGuest();
+
+  const cases = [
+    { name: "Guest-99", status: 400 },
+    { name: "guest-1", status: 400 },
+    { name: "A".repeat(25), status: 400 },
+    { name: "Bad\u0000Name", status: 400 },
+  ];
+
+  for (const testCase of cases) {
+    const response = await setGuestName(guest.guestToken, testCase.name);
+    assert.equal(response.status, testCase.status, `${JSON.stringify(testCase.name)}: ${response.text}`);
+    assert.equal(typeof response.json.error, "string");
+  }
+
+  const unchanged = await guestSession(guest.guestToken);
+  assert.equal(unchanged.status, 200, unchanged.text);
+  assert.equal(unchanged.json.displayName, `Guest-${guest.guestNumber}`);
+  assert.equal(unchanged.json.isDefault, true);
+});
+
+test("rejects guest name changes for unknown tokens", async () => {
+  const response = await setGuestName("B".repeat(48), "Alice");
+  assert.equal(response.status, 404, response.text);
+});

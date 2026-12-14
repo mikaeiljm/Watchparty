@@ -112,7 +112,8 @@ pocketbase            PocketBase 0.43.0 executable (ignored by Git, not committe
    The host receives a share link and a badge showing the room type. If this
    browser already has a live room, the lobby shows a limit message and an
    **Open existing room** button that opens that room instead of creating
-   another one.
+   another one. Each browser is also assigned a guest identity (for example
+   `Guest-1`) on first use; you can edit the display name from the lobby.
 2. As host, enter a direct media link or an Aparat page link.
 3. Share the room link (`?room=<roomId>`) with guests. Guests open the link and
    see an invite card with the room name (when set), the message
@@ -168,6 +169,24 @@ The resolver currently supports Aparat page links only.
 - Guests open `?room=<roomId>`, preview the room state, and join. They cannot
   control playback; guest video controls are disabled and commands without the
   host token are rejected by the server.
+
+### Guest identities
+
+- `POST /api/watchparty/guests` creates a guest identity, assigns the next
+  sequential number atomically (`Guest-1`, `Guest-2`, ...), and returns a secret
+  guest token. The browser stores the token in `localStorage` under
+  `watch-party-guest-token`.
+- The server stores only a SHA-256 hash of the token in the `watch_guests`
+  collection; the plaintext token is never stored. The collection API rules are
+  locked.
+- `POST /api/watchparty/guests/session` resolves an existing token to the current
+  guest number and display name. If the stored token is unknown, the client
+  requests a new identity.
+- `POST /api/watchparty/guests/name` updates the display name. Names are trimmed,
+  must be 1-24 characters when non-empty, must not contain control characters,
+  and names starting with `Guest-` are reserved. An empty name restores the
+  default `Guest-<number>`.
+- The current name is shown in the UI and rendered with `textContent` only.
 
 ### State updates and realtime
 

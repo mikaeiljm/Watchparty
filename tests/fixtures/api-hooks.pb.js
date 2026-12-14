@@ -66,12 +66,31 @@ routerAdd("GET", "/api/watchparty/test/stats", (e) => {
   return e.json(200, { rooms: rooms.length, presence: presence.length });
 });
 
+routerAdd("GET", "/api/watchparty/test/guest", (e) => {
+  const guestNumber = Number(e.request.url.query().get("guestNumber") || "0");
+  let record;
+  try {
+    record = $app.findFirstRecordByFilter("watch_guests", "guestNumber = {:guestNumber}", { guestNumber: guestNumber });
+  } catch (_error) {
+    return e.json(404, { error: "Guest not found." });
+  }
+
+  return e.json(200, {
+    guestNumber: Number(record.get("guestNumber")),
+    tokenHash: record.get("tokenHash") || "",
+    displayName: record.get("displayName") || "",
+  });
+});
+
 routerAdd("POST", "/api/watchparty/test/reset", (e) => {
   const presence = $app.findRecordsByFilter("watch_room_presence", "1=1", "", 0, 0);
   for (const record of presence) $app.delete(record);
 
   const rooms = $app.findRecordsByFilter("watch_rooms", "1=1", "", 0, 0);
   for (const record of rooms) $app.delete(record);
+
+  const guests = $app.findRecordsByFilter("watch_guests", "1=1", "", 0, 0);
+  for (const record of guests) $app.delete(record);
 
   return e.json(200, { ok: true });
 });

@@ -6,6 +6,13 @@ import {
   form,
   guestMute,
   guestVolume,
+  identityCancelButton,
+  identityEditButton,
+  identityEditor,
+  identityName,
+  identityNameInput,
+  identitySaveButton,
+  identityStatus,
   input,
   inviteBackButton,
   inviteJoinButton,
@@ -19,6 +26,7 @@ import {
 } from './dom.js';
 import { state } from './state.js';
 import { showRoomStatus, showStatus } from './ui.js';
+import { identity, initIdentity, updateIdentityName } from './identity.js';
 import { describeMediaError, loadVideoUrl } from './player.js';
 import { applyRoomPlayback, sendRoomCommand } from './sync.js';
 import {
@@ -218,9 +226,73 @@ document.addEventListener('visibilitychange', () => {
   if (!document.hidden) refreshRoomList();
 });
 
+function renderIdentity() {
+  identityName.textContent = identity.displayName || 'Guest';
+}
+
+function showIdentityStatus(message, isError = false) {
+  identityStatus.textContent = message;
+  identityStatus.classList.toggle('error', isError);
+}
+
+function openIdentityEditor() {
+  identityEditor.hidden = false;
+  identityNameInput.value = identity.isDefault ? '' : identity.displayName;
+  showIdentityStatus('');
+  identityNameInput.focus();
+}
+
+function closeIdentityEditor() {
+  identityEditor.hidden = true;
+  showIdentityStatus('');
+}
+
+identityEditButton.addEventListener('click', () => {
+  if (identityEditor.hidden) openIdentityEditor();
+  else closeIdentityEditor();
+});
+
+identityCancelButton.addEventListener('click', closeIdentityEditor);
+
+identitySaveButton.addEventListener('click', async () => {
+  identitySaveButton.disabled = true;
+  showIdentityStatus('Saving...');
+  try {
+    await updateIdentityName(identityNameInput.value);
+    renderIdentity();
+    showIdentityStatus('Name saved.');
+    closeIdentityEditor();
+  } catch (error) {
+    showIdentityStatus(error.message || 'Could not save your name.', true);
+  } finally {
+    identitySaveButton.disabled = false;
+  }
+});
+
+identityNameInput.addEventListener('keydown', (event) => {
+  if (event.key === 'Enter') {
+    event.preventDefault();
+    identitySaveButton.click();
+  } else if (event.key === 'Escape') {
+    closeIdentityEditor();
+  }
+});
+
+async function bootIdentity() {
+  try {
+    await initIdentity();
+    renderIdentity();
+  } catch (error) {
+    identityName.textContent = 'Guest';
+    showIdentityStatus('Could not load your guest identity. Refresh to try again.', true);
+    identityEditor.hidden = false;
+  }
+}
+
 setJoinHandler(enterRoom);
 refreshRoomList();
 state.roomListRefreshTimer = setInterval(refreshRoomList, 15000);
+bootIdentity();
 
 const requestedRoomId = new URLSearchParams(window.location.search).get('room');
 if (requestedRoomId) {
