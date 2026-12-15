@@ -129,8 +129,8 @@ export function applyRoomPlayback(state) {
   const diff = Number.isFinite(expected) && Number.isFinite(video.currentTime)
     ? Math.abs(video.currentTime - expected)
     : 0;
-  // When resuming/playing, seek only if difference is over 1.5s.
-  if (diff > 1.5) {
+  // During normal playback, allow small drift and correct only when it exceeds 10s.
+  if (diff > 10) {
     sharedState.ignoredSeekEvents += 1;
     const target = Number.isFinite(video.duration) ? Math.min(expected, video.duration) : expected;
     video.currentTime = target;

@@ -165,3 +165,119 @@ test('manual pause (fresh) is not interpreted as host disconnection', async () =
   assert.equal(video.playCalls, 0);
   assert.ok(!statuses.includes('Waiting for the host...'));
 });
+
+
+test('normal playback drift of 5s does not seek or pause', async () => {
+  const { mod, state, video } = await loadSync();
+  const now = Date.now();
+  const s = freshPlayingState(0, { position: 20, playing: true, stateTimestamp: now });
+  s.serverNow = now;
+  video.currentTime = 25; // 5s ahead
+  video.paused = false;
+
+  await mod.applyRoomState(s, now, now);
+
+  assert.equal(state.hostPlaybackFrozen, false);
+  assert.equal(video.currentTime, 25);
+  assert.equal(video.paused, false);
+  assert.equal(state.ignoredSeekEvents, 0);
+  assert.equal(state.ignoredPauseEvents, 0);
+});
+
+test('normal playback drift of exactly 10s does not seek', async () => {
+  const { mod, state, video } = await loadSync();
+  const now = Date.now();
+  const s = freshPlayingState(0, { position: 20, playing: true, stateTimestamp: now });
+  s.serverNow = now;
+  video.currentTime = 30; // exactly 10s ahead
+
+  await mod.applyRoomState(s, now, now);
+
+  assert.equal(video.currentTime, 30);
+  assert.equal(state.ignoredSeekEvents, 0);
+  assert.equal(video.paused, false);
+});
+
+test('normal playback drift greater than 10s is corrected', async () => {
+  const { mod, state, video } = await loadSync();
+  const now = Date.now();
+  const s = freshPlayingState(0, { position: 20, playing: true, stateTimestamp: now });
+  s.serverNow = now;
+  video.currentTime = 31; // 11s ahead
+
+  await mod.applyRoomState(s, now, now);
+
+  assert.equal(state.ignoredSeekEvents, 1);
+  assert.ok(Math.abs(video.currentTime - 20) < 0.1);
+  assert.equal(video.paused, false);
+});
+
+test('negative drift (guest behind) uses same 10s tolerance', async () => {
+  const { mod, state, video } = await loadSync();
+  const now = Date.now();
+  const s = freshPlayingState(0, { position: 20, playing: true, stateTimestamp: now });
+  s.serverNow = now;
+  video.currentTime = 10; // exactly 10s behind
+  await mod.applyRoomState(s, now, now);
+  assert.equal(video.currentTime, 10);
+  assert.equal(state.ignoredSeekEvents, 0);
+
+  const now2 = Date.now();
+  const s2 = freshPlayingState(0, { position: 20, playing: true, stateTimestamp: now2 });
+  s2.serverNow = now2;
+  video.currentTime = 9; // 11s behind
+  await mod.applyRoomState(s2, now2, now2);
+  assert.equal(video.currentTime, 20);
+  assert.equal(state.ignoredSeekEvents, 1);
+});
+
+test('authoritative waiting keeps guest paused regardless of drift', async () => {
+  const { mod, state, video } = await loadSync();
+  const now = Date.now();
+  const waiting = freshPlayingState(0, { position: 20, playing: false, waiting: true, stateTimestamp: now });
+  waiting.serverNow = now;
+  video.currentTime = 80; // large drift
+  video.paused = false;
+
+  await mod.applyRoomState(waiting, now, now);
+
+  assert.equal(state.hostPlaybackFrozen, false);
+  assert.equal(video.paused, true);
+  assert.equal(video.pauseCalls, 1);
+  // waiting uses >5s seek threshold for large drift to pin to host position
+  assert.equal(video.currentTime, 20);
+  assert.equal(state.ignoredSeekEvents, 1);
+});
+
+test('stale host freeze still works with larger drift tolerance', async () => {
+  const { mod, state, video, statuses } = await loadSync();
+  const now = Date.now();
+  const stale = freshPlayingState(15000, { position: 0, playing: true, stateTimestamp: now - 15000 });
+  stale.serverNow = now;
+  video.currentTime = 8; // within 10s drift, but state is stale
+  video.paused = false;
+
+  await mod.applyRoomState(stale, now, now);
+
+  assert.equal(state.hostPlaybackFrozen, true);
+  assert.equal(video.paused, true);
+  assert.equal(video.currentTime, 8); // preserves last valid position
+  assert.ok(statuses.includes('Waiting for the host...'));
+});
+
+test('manual pause remains paused even when state would drift-correct on resume', async () => {
+  const { mod, state, video } = await loadSync();
+  const now = Date.now();
+  const paused = freshPlayingState(0, { position: 50, playing: false, waiting: false, stateTimestamp: now });
+  paused.serverNow = now;
+  video.currentTime = 10; // large drift but state is paused
+  video.paused = false;
+
+  await mod.applyRoomState(paused, now, now);
+
+  assert.equal(video.paused, true);
+  assert.equal(video.playCalls, 0);
+  assert.equal(state.hostPlaybackFrozen, false);
+  // paused state still corrects oversized drift position to authoritative paused position
+  assert.equal(video.currentTime, 50);
+});
