@@ -16,35 +16,73 @@ let staleHostStateTimer;
 export function clearStaleHostStateGuard() {
   clearTimeout(staleHostStateTimer);
   staleHostStateTimer = undefined;
+  sharedState.hostPlaybackFrozen = false;
+  sharedState.hostPlaybackFrozenPosition = 0;
+}
+
+function roomStateAgeMs(state) {
+  return Date.now() + sharedState.serverClockOffset - (Number(state?.stateTimestamp) || 0);
+}
+
+function isStalePlayingState(state) {
+  return !!state && !!state.playing && !state.waiting && roomStateAgeMs(state) >= HOST_STATE_STALE_MS;
+}
+
+function freezeHostPlayback(state) {
+  if (!sharedState.roomJoined || sharedState.isRoomHost) return;
+  sharedState.hostPlaybackFrozen = true;
+  const t = Number(video.currentTime);
+  sharedState.hostPlaybackFrozenPosition = Number.isFinite(t) ? t : (Number(state?.position) || 0);
+  if (!video.paused) {
+    sharedState.ignoredPauseEvents += 1;
+    video.pause();
+  }
+  showRoomStatus('Waiting for the host...');
 }
 
 function armStaleHostStateGuard(state) {
-  clearStaleHostStateGuard();
-  if (!state || !state.playing || state.waiting || !sharedState.roomJoined) return;
-  const age = Date.now() + sharedState.serverClockOffset - (Number(state.stateTimestamp) || 0);
+  clearTimeout(staleHostStateTimer);
+  staleHostStateTimer = undefined;
+  if (!state || !state.playing || state.waiting || !sharedState.roomJoined) {
+    // Non-playing/waiting states are authoritative; frozen state is released by caller.
+    return;
+  }
+  if (sharedState.isRoomHost) {
+    sharedState.hostPlaybackFrozen = false;
+    sharedState.hostPlaybackFrozenPosition = 0;
+    return;
+  }
+  const age = roomStateAgeMs(state);
+  if (age >= HOST_STATE_STALE_MS) {
+    freezeHostPlayback(state);
+    return;
+  }
+  sharedState.hostPlaybackFrozen = false;
+  sharedState.hostPlaybackFrozenPosition = 0;
   const delay = Math.max(0, HOST_STATE_STALE_MS - age);
   staleHostStateTimer = setTimeout(() => {
     staleHostStateTimer = undefined;
     if (!sharedState.roomJoined || sharedState.isRoomHost) return;
     const latest = sharedState.latestRoomState;
     if (!latest || !latest.playing || latest.waiting) return;
-    const latestAge = Date.now() + sharedState.serverClockOffset - (Number(latest.stateTimestamp) || 0);
-    if (latestAge < HOST_STATE_STALE_MS) {
+    if (roomStateAgeMs(latest) < HOST_STATE_STALE_MS) {
       armStaleHostStateGuard(latest);
       return;
     }
     // Host stopped sending updates (buffering/disconnect). Pause locally to prevent drift/loops.
     // Only act as a safety net for non-hosts; guest-local buffering should not force this.
-    if (!video.paused) {
-      sharedState.ignoredPauseEvents += 1;
-      video.pause();
-    }
-    showRoomStatus('Waiting for the host...');
+    freezeHostPlayback(latest);
   }, delay);
 }
 
 export function expectedRoomPosition(state) {
-  // When waiting for the host, freeze at the host's reported position.
+  // When local stale-freeze is active, never extrapolate from stale playing state.
+  if (sharedState.hostPlaybackFrozen) {
+    const t = Number(sharedState.hostPlaybackFrozenPosition);
+    if (Number.isFinite(t) && t >= 0) return t;
+  }
+  // Authoritative waiting freezes at host-reported position.
+  if (state.waiting) return Math.max(0, Number(state.position) || 0);
   const elapsed = (state.playing && !state.waiting)
     ? Math.max(0, (Date.now() + sharedState.serverClockOffset - state.stateTimestamp) / 1000)
     : 0;
@@ -53,20 +91,10 @@ export function expectedRoomPosition(state) {
 
 export function applyRoomPlayback(state) {
   if (!state.originalVideoUrl) return;
-  const expected = expectedRoomPosition(state);
-  const diff = Number.isFinite(expected) && Number.isFinite(video.currentTime)
-    ? Math.abs(video.currentTime - expected)
-    : 0;
-  // When waiting, pause in place and only seek if we're far from host (>5s).
-  // When resuming/playing, seek only if difference is over 1.5s.
-  const seekThreshold = state.waiting ? 5 : 1.5;
-  if (diff > seekThreshold) {
-    sharedState.ignoredSeekEvents += 1;
-    const target = Number.isFinite(video.duration) ? Math.min(expected, video.duration) : expected;
-    video.currentTime = target;
-  }
 
   if (state.waiting) {
+    sharedState.hostPlaybackFrozen = false;
+    sharedState.hostPlaybackFrozenPosition = 0;
     clearStaleHostStateGuard();
     if (!video.paused) {
       sharedState.ignoredPauseEvents += 1;
@@ -76,7 +104,36 @@ export function applyRoomPlayback(state) {
     const whoName = state.waitingFor?.displayName || state.waitingFor?.name;
     const whoKind = state.waitingFor?.kind || 'host';
     showRoomStatus(whoKind === 'guest' && whoName ? `Waiting for ${whoName}...` : 'Waiting for the host...');
+    // Seek only if very far from host waiting position.
+    const expectedWaiting = Number(state.position) || 0;
+    const diffWaiting = Number.isFinite(video.currentTime) ? Math.abs(video.currentTime - expectedWaiting) : 0;
+    if (diffWaiting > 5) {
+      sharedState.ignoredSeekEvents += 1;
+      const target = Number.isFinite(video.duration) ? Math.min(expectedWaiting, video.duration) : expectedWaiting;
+      video.currentTime = target;
+    }
     return;
+  }
+
+  if (!sharedState.isRoomHost && isStalePlayingState(state)) {
+    freezeHostPlayback(state);
+    return;
+  }
+
+  if (state.playing) {
+    sharedState.hostPlaybackFrozen = false;
+    sharedState.hostPlaybackFrozenPosition = 0;
+  }
+
+  const expected = expectedRoomPosition(state);
+  const diff = Number.isFinite(expected) && Number.isFinite(video.currentTime)
+    ? Math.abs(video.currentTime - expected)
+    : 0;
+  // When resuming/playing, seek only if difference is over 1.5s.
+  if (diff > 1.5) {
+    sharedState.ignoredSeekEvents += 1;
+    const target = Number.isFinite(video.duration) ? Math.min(expected, video.duration) : expected;
+    video.currentTime = target;
   }
 
   if (state.playing && video.paused) {
@@ -106,7 +163,13 @@ export async function applyRoomState(state, requestStarted, receivedAt) {
   sharedState.latestRoomTimestamp = state.stateTimestamp;
   sharedState.latestRoomState = state;
   observeServerClock(state, requestStarted, receivedAt);
-  armStaleHostStateGuard(state);
+  if (state.waiting || !state.playing) {
+    sharedState.hostPlaybackFrozen = false;
+    sharedState.hostPlaybackFrozenPosition = 0;
+    clearStaleHostStateGuard();
+  } else {
+    armStaleHostStateGuard(state);
+  }
 
   if (sharedState.pendingRoomVideoLoadId === sharedState.videoLoadSequence && state.originalVideoUrl === sharedState.pendingRoomVideoUrl) {
     sharedState.pendingRoomVideoState = state;
