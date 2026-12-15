@@ -29,6 +29,131 @@ import { showRoomStatus, showStatus } from './ui.js';
 import { identity, initIdentity, updateIdentityName } from './identity.js';
 import { describeMediaError, loadVideoUrl } from './player.js';
 import { applyRoomPlayback, sendRoomCommand } from './sync.js';
+
+const HOST_WAIT_DELAY_MS = 1500;
+const HOST_WAIT_RECOVERY_MS = 30000;
+
+function isHostControllingRoom() {
+  return state.roomJoined && state.isRoomHost && !!state.currentOriginalUrl;
+}
+
+function rememberHostStablePosition() {
+  if (!isHostControllingRoom()) return;
+  if (state.hostWaitActive) return;
+  if (video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA) return;
+  if (video.seeking) return;
+  const t = Number(video.currentTime);
+  if (Number.isFinite(t) && t >= 0) state.hostLastStablePosition = t;
+}
+
+setInterval(rememberHostStablePosition, 500);
+
+function clearHostWaitTimers() {
+  clearTimeout(state.hostWaitTimer);
+  clearTimeout(state.hostWaitRecoveryTimer);
+  state.hostWaitTimer = undefined;
+  state.hostWaitRecoveryTimer = undefined;
+}
+
+function stopHostWaitState() {
+  clearHostWaitTimers();
+  state.hostWaitActive = false;
+  state.hostWaitReason = '';
+  state.hostWaitSuppressCommands = false;
+}
+
+function failHostWait() {
+  if (!state.hostWaitActive) return;
+  const position = Number(video.currentTime) || 0;
+  clearHostWaitTimers();
+  state.hostWaitActive = false;
+  state.hostWaitReason = '';
+  state.hostWaitSuppressCommands = false;
+  state.hostWaitWasPlaying = false;
+  if (!video.paused) {
+    state.ignoredPauseEvents += 1;
+    video.pause();
+  }
+  showStatus('Video could not recover while waiting for the host. Playback stays paused.', true);
+  showRoomStatus('Video could not recover while waiting for the host. Playback stays paused.', true);
+  // Keep room paused (not a reload-caused command; timeout is a real failure).
+  void sendRoomCommand('pause', { position, playing: false, waiting: false });
+}
+
+function scheduleHostWaitRecoveryTimeout() {
+  clearTimeout(state.hostWaitRecoveryTimer);
+  state.hostWaitRecoveryTimer = setTimeout(() => {
+    if (!state.hostWaitActive || !isHostControllingRoom()) return;
+    // If still not ready, report error but keep paused/waiting.
+    if (video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA) {
+      failHostWait();
+    }
+  }, HOST_WAIT_RECOVERY_MS);
+}
+
+async function activateHostWait(reason, wasPlaying, positionOverride) {
+  if (!isHostControllingRoom()) return;
+  if (state.hostWaitActive) return;
+  const pos = Number.isFinite(positionOverride)
+    ? positionOverride
+    : (Number.isFinite(state.hostLastStablePosition) ? state.hostLastStablePosition : (Number(video.currentTime) || 0));
+  state.hostWaitActive = true;
+  state.hostWaitReason = reason;
+  state.hostWaitWasPlaying = !!wasPlaying;
+  state.hostWaitSuppressCommands = true;
+  scheduleHostWaitRecoveryTimeout();
+  showRoomStatus('Waiting for the host...');
+  await sendRoomCommand('wait', {
+    position: Math.max(0, pos),
+    waiting: true,
+  });
+}
+
+function scheduleHostWait(reason, wasPlaying) {
+  if (!isHostControllingRoom() || state.hostWaitActive || state.hostWaitTimer) return;
+  const shouldResume = !!wasPlaying;
+  state.hostWaitTimer = setTimeout(() => {
+    state.hostWaitTimer = undefined;
+    if (!isHostControllingRoom() || state.hostWaitActive) return;
+    // If it recovered before 1.5s elapsed, do nothing.
+    const ready = video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA;
+    const stalled = video.readyState < HTMLMediaElement.HAVE_FUTURE_DATA;
+    if (ready && !stalled && !video.paused) return;
+    if (ready && !stalled && video.paused && !shouldResume) return;
+    // Still not ready/stalled (or paused unexpectedly while should resume) -> wait.
+    void activateHostWait(reason, shouldResume);
+  }, HOST_WAIT_DELAY_MS);
+}
+
+async function resolveHostWait() {
+  if (!state.hostWaitActive || !isHostControllingRoom()) {
+    stopHostWaitState();
+    return;
+  }
+  const shouldResume = !!state.hostWaitWasPlaying;
+  const position = Number(video.currentTime) || 0;
+  stopHostWaitState();
+
+  // Resume only if room was playing before stall and host did not pause manually.
+  if (shouldResume) {
+    state.ignoredPlayEvents += 1;
+    try {
+      await video.play();
+    } catch (error) {
+      state.ignoredPlayEvents = Math.max(0, state.ignoredPlayEvents - 1);
+      showStatus(`Playback could not resume automatically after recovery. Press Play. (${error.message})`, true);
+      await sendRoomCommand('pause', { position, playing: false, waiting: false });
+      return;
+    }
+    await sendRoomCommand('play', { position: Number(video.currentTime) || position, playing: true, waiting: false });
+  } else {
+    if (!video.paused) {
+      state.ignoredPauseEvents += 1;
+      video.pause();
+    }
+    await sendRoomCommand('pause', { position, playing: false, waiting: false });
+  }
+}
 import {
   cancelRoomPreview,
   createRoom,
@@ -60,6 +185,16 @@ video.addEventListener('error', () => {
 
 qualitySelector.addEventListener('change', () => {
   if (state.hls) {
+    if (isHostControllingRoom()) {
+      const wasPlaying = !video.paused && !video.ended;
+      // Host quality switch: pause room and wait for recovery; suppress reload-caused commands.
+      state.hostWaitSuppressCommands = true;
+      if (!state.hostWaitActive) {
+        void activateHostWait('quality', wasPlaying, Number(video.currentTime) || 0);
+      } else {
+        state.hostWaitReason = 'quality';
+      }
+    }
     state.hls.currentLevel = Number(qualitySelector.value);
     return;
   }
@@ -74,6 +209,17 @@ qualitySelector.addEventListener('change', () => {
   const qualities = state.activeMedia.qualities;
   const loadId = state.activeMedia.loadId;
   const qualityId = ++state.qualityLoadSequence;
+
+  if (isHostControllingRoom()) {
+    state.hostWaitSuppressCommands = true;
+    if (!state.hostWaitActive) {
+      void activateHostWait('quality', wasPlaying, Number(video.currentTime) || 0);
+    } else {
+      state.hostWaitReason = 'quality';
+      // keep original wasPlaying decision
+    }
+  }
+
   if (!video.paused) state.ignoredPauseEvents += 1;
   state.hlsFailureShown = false;
   video.addEventListener('loadedmetadata', () => {
@@ -82,9 +228,22 @@ qualitySelector.addEventListener('change', () => {
       state.ignoredSeekEvents += 1;
       video.currentTime = Math.min(currentTime, video.duration || currentTime);
     }
-    if (wasPlaying) {
-      state.ignoredPlayEvents += 1;
-      video.play().catch(() => { state.ignoredPlayEvents = Math.max(0, state.ignoredPlayEvents - 1); });
+    const resumeAfterQuality = () => {
+      if (isHostControllingRoom() && state.hostWaitActive) {
+        void resolveHostWait();
+        return;
+      }
+      if (wasPlaying) {
+        state.ignoredPlayEvents += 1;
+        video.play().catch(() => { state.ignoredPlayEvents = Math.max(0, state.ignoredPlayEvents - 1); });
+      }
+    };
+    if (isHostControllingRoom() && state.hostWaitActive) {
+      // Wait for actual readiness before resuming room.
+      if (video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA) resumeAfterQuality();
+      else video.addEventListener('canplay', resumeAfterQuality, { once: true });
+    } else {
+      resumeAfterQuality();
     }
   }, { once: true });
   video.src = selected.url;
@@ -138,14 +297,105 @@ joinRoomButton.addEventListener('click', joinPendingRoom);
 inviteJoinButton.addEventListener('click', joinPendingRoom);
 inviteBackButton.addEventListener('click', cancelRoomPreview);
 
-copyRoomLinkButton.addEventListener('click', async () => {
+async function copyRoomLink() {
+  const link = roomLink.value.trim();
+  if (!link) {
+    showRoomStatus('There is no room link to copy.', true);
+    return;
+  }
+
+  // 1) Modern clipboard (HTTPS/secure contexts)
   try {
-    await navigator.clipboard.writeText(roomLink.value);
-    showRoomStatus('Room link copied.');
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(link);
+      showRoomStatus('Link copied');
+      return;
+    }
   } catch {
-    roomLink.focus();
+    // fall through
+  }
+
+  // 2) Legacy execCommand fallback (works on plain HTTP in many browsers)
+  try {
+    roomLink.focus({ preventScroll: true });
     roomLink.select();
-    showRoomStatus('Select and copy the room link.');
+    roomLink.setSelectionRange?.(0, link.length);
+    const ok = typeof document.execCommand === 'function' && document.execCommand('copy');
+    if (ok) {
+      showRoomStatus('Link copied');
+      return;
+    }
+  } catch {
+    // fall through
+  }
+
+  // 3) Mobile share sheet fallback
+  try {
+    if (navigator.share) {
+      await navigator.share({ title: 'Watch Party', url: link });
+      showRoomStatus('Link shared.');
+      return;
+    }
+  } catch (error) {
+    // User cancel/unsupported share is not a copy success; show manual hint below.
+    if (error?.name === 'AbortError') {
+      roomLink.focus({ preventScroll: true });
+      roomLink.select();
+      roomLink.setSelectionRange?.(0, link.length);
+      showRoomStatus('Press and hold to copy the link');
+      return;
+    }
+  }
+
+  roomLink.focus({ preventScroll: true });
+  roomLink.select();
+  roomLink.setSelectionRange?.(0, link.length);
+  showRoomStatus('Press and hold to copy the link');
+}
+
+copyRoomLinkButton.addEventListener('click', copyRoomLink);
+
+function maybeResolveHostWait() {
+  if (!state.hostWaitActive || !isHostControllingRoom()) return;
+  if (video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA) return;
+  // If we need to resume but playback hasn't restarted yet, resolveHostWait() will call play().
+  void resolveHostWait();
+}
+
+video.addEventListener('playing', () => {
+  maybeResolveHostWait();
+});
+
+video.addEventListener('canplay', () => {
+  maybeResolveHostWait();
+});
+
+video.addEventListener('canplaythrough', () => {
+  maybeResolveHostWait();
+});
+
+video.addEventListener('waiting', () => {
+  if (!isHostControllingRoom()) return; // guest stall must not affect others
+  const wasPlaying = state.hostWaitActive ? state.hostWaitWasPlaying : (!video.paused && !video.ended) || state.hostSeeking;
+  scheduleHostWait(state.hostSeeking ? 'seek-buffer' : 'stall', wasPlaying);
+});
+
+video.addEventListener('stalled', () => {
+  if (!isHostControllingRoom()) return;
+  const wasPlaying = state.hostWaitActive ? state.hostWaitWasPlaying : (!video.paused && !video.ended) || state.hostSeeking;
+  scheduleHostWait(state.hostSeeking ? 'seek-buffer' : 'stall', wasPlaying);
+});
+
+video.addEventListener('seeking', () => {
+  if (!isHostControllingRoom()) return;
+  if (state.ignoredSeekEvents > 0) return; // programmatic sync seek, not user action
+  const seekFrom = Number.isFinite(state.hostLastStablePosition) ? state.hostLastStablePosition : (Number(video.currentTime) || 0);
+  state.hostSeeking = true;
+  clearTimeout(state.hostWaitTimer);
+  state.hostWaitTimer = undefined;
+  // Pause room immediately at the host's last stable position so guests don't jump ahead.
+  if (!state.hostWaitActive && !video.paused && !video.ended) {
+    void activateHostWait('seek', true, seekFrom);
   }
 });
 
@@ -160,7 +410,14 @@ video.addEventListener('play', () => {
     if (state.latestRoomState) applyRoomPlayback(state.latestRoomState);
     return;
   }
-  if (state.isRoomHost && state.currentOriginalUrl) sendRoomCommand('play');
+  if (state.isRoomHost && state.currentOriginalUrl) {
+    if (state.hostWaitActive) {
+      // Manual play during wait means host wants to resume after recovery attempt.
+      state.hostWaitWasPlaying = true;
+      return;
+    }
+    sendRoomCommand('play');
+  }
 });
 
 video.addEventListener('pause', () => {
@@ -172,19 +429,48 @@ video.addEventListener('pause', () => {
     if (state.latestRoomState) applyRoomPlayback(state.latestRoomState);
     return;
   }
-  if (state.isRoomHost && state.currentOriginalUrl && !video.ended) sendRoomCommand('pause');
+  if (state.isRoomHost && state.currentOriginalUrl && !video.ended) {
+    if (state.hostWaitActive) {
+      // Manual pause during stall: remember to stay paused after recovery.
+      state.hostWaitWasPlaying = false;
+      return;
+    }
+    sendRoomCommand('pause');
+  }
 });
 
 video.addEventListener('seeked', () => {
+  const wasSeeking = state.hostSeeking;
+  state.hostSeeking = false;
   if (state.ignoredSeekEvents > 0) {
     state.ignoredSeekEvents -= 1;
+    if (!isHostControllingRoom()) {
+      if (state.latestRoomState) applyRoomPlayback(state.latestRoomState);
+    }
     return;
   }
   if (state.roomJoined && !state.isRoomHost) {
     if (state.latestRoomState) applyRoomPlayback(state.latestRoomState);
     return;
   }
-  if (state.isRoomHost && state.currentOriginalUrl) sendRoomCommand('seek');
+  if (state.isRoomHost && state.currentOriginalUrl) {
+    const position = Number(video.currentTime) || 0;
+    if (state.hostWaitActive) {
+      // Keep room waiting at the new seek position. Do not resume until media is ready.
+      sendRoomCommand('wait', { position, waiting: true });
+      if (video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA) {
+        maybeResolveHostWait();
+      }
+      return;
+    }
+    // Seek completed but media may still be buffering on slow connection.
+    const ready = video.readyState >= HTMLMediaElement.HAVE_FUTURE_DATA;
+    if (!ready) {
+      void activateHostWait('seek-buffer', true);
+      return;
+    }
+    sendRoomCommand('seek', { position });
+  }
 });
 
 guestVolume.addEventListener('input', () => {

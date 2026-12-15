@@ -337,22 +337,26 @@ test("applies play, pause and seek commands from the host token", async () => {
     assert.equal(play.status, 200, play.text);
     assert.equal(play.json.playing, true);
     assert.equal(play.json.position, 5.25);
+    assert.equal(play.json.waiting, false);
 
     const pause = await sendCommand(room.roomId, room.hostToken, "pause", { position: 7.5 });
     assert.equal(pause.status, 200, pause.text);
     assert.equal(pause.json.playing, false);
     assert.equal(pause.json.position, 7.5);
+    assert.equal(pause.json.waiting, false);
 
     const seek = await sendCommand(room.roomId, room.hostToken, "seek", { position: 12.25 });
     assert.equal(seek.status, 200, seek.text);
     assert.equal(seek.json.playing, false);
     assert.equal(seek.json.position, 12.25);
+    assert.equal(seek.json.waiting, false);
 
     const state = await getRoom(room.roomId);
     assert.equal(state.status, 200, state.text);
     assert.equal(state.json.originalVideoUrl, DIRECT_VIDEO_URL);
     assert.equal(state.json.playing, false);
     assert.equal(state.json.position, 12.25);
+    assert.equal(state.json.waiting, false);
   } finally {
     await cleanupRoom(room);
   }
@@ -860,6 +864,33 @@ test("validates guest display names", async () => {
 test("rejects guest name changes for unknown tokens", async () => {
   const response = await setGuestName("B".repeat(48), "Alice");
   assert.equal(response.status, 404, response.text);
+});
+
+test("host wait command pauses room and sets waiting flag", async () => {
+  let room;
+  try {
+    room = await createRoom("wait-test");
+    await setVideo(room.roomId, room.hostToken);
+
+    const wait = await sendCommand(room.roomId, room.hostToken, "wait", { position: 42.5 });
+    assert.equal(wait.status, 200, wait.text);
+    assert.equal(wait.json.playing, false);
+    assert.equal(wait.json.waiting, true);
+    assert.equal(wait.json.position, 42.5);
+
+    const state = await getRoom(room.roomId);
+    assert.equal(state.status, 200, state.text);
+    assert.equal(state.json.playing, false);
+    assert.equal(state.json.waiting, true);
+    assert.equal(state.json.position, 42.5);
+
+    const play = await sendCommand(room.roomId, room.hostToken, "play", { position: 42.5 });
+    assert.equal(play.status, 200, play.text);
+    assert.equal(play.json.playing, true);
+    assert.equal(play.json.waiting, false);
+  } finally {
+    await cleanupRoom(room);
+  }
 });
 
 async function createRoomAndGuest(ownerId = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa") {

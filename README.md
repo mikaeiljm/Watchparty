@@ -217,6 +217,13 @@ The resolver currently supports Aparat page links only.
   `deleted` event before removing the room record so connected guests leave the
   room view.
 
+### Host buffering / quality-switch waiting
+
+- If the host's video stalls for more than 1.5 seconds (not a user seek) or the host changes quality, the room enters a waiting state at the host's current position and guests see "Waiting for the host...".
+- Guests are not pulled back by host buffering. Guest stalls/quality changes do not affect others.
+- When the host recovers at the same position, playback resumes only if the room was playing before the stall. If the host paused manually during the stall, the room stays paused.
+- If the host cannot recover within 30 seconds, the room stays paused and the host sees an error.
+
 ### Playback drift and presence
 
 - While a video is loaded, the host sends a heartbeat every 5 seconds with its

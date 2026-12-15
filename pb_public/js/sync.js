@@ -11,7 +11,8 @@ export function observeServerClock(state, requestStarted, receivedAt) {
 }
 
 export function expectedRoomPosition(state) {
-  const elapsed = state.playing
+  // When waiting for the host, freeze at the host's reported position.
+  const elapsed = (state.playing && !state.waiting)
     ? Math.max(0, (Date.now() + sharedState.serverClockOffset - state.stateTimestamp) / 1000)
     : 0;
   return Math.max(0, state.position + elapsed);
@@ -24,6 +25,16 @@ export function applyRoomPlayback(state) {
     sharedState.ignoredSeekEvents += 1;
     const target = Number.isFinite(video.duration) ? Math.min(expected, video.duration) : expected;
     video.currentTime = target;
+  }
+
+  if (state.waiting) {
+    if (!video.paused) {
+      sharedState.ignoredPauseEvents += 1;
+      video.pause();
+    }
+    // Keep guests pinned to host position while waiting (no extrapolation).
+    showRoomStatus('Waiting for the host...');
+    return;
   }
 
   if (state.playing && video.paused) {
@@ -107,6 +118,8 @@ export async function refreshRoomState() {
 
 export async function sendRoomCommand(action, extra = {}) {
   if (!sharedState.roomJoined || !sharedState.isRoomHost || !sharedState.roomHostToken) return;
+  // During host stall/quality reload, suppress playback commands caused by the reload itself.
+  if (sharedState.hostWaitSuppressCommands && ['play', 'pause', 'seek', 'heartbeat'].includes(action)) return;
   const command = {
     action,
     hostToken: sharedState.roomHostToken,
@@ -134,9 +147,11 @@ export function beginHostHeartbeats() {
   clearInterval(sharedState.hostHeartbeat);
   sharedState.hostHeartbeat = setInterval(() => {
     if (!sharedState.roomJoined || !sharedState.isRoomHost || !sharedState.currentOriginalUrl) return;
+    if (sharedState.hostWaitActive || sharedState.hostWaitSuppressCommands) return;
     sendRoomCommand('heartbeat', {
       position: Number(video.currentTime) || 0,
       playing: !video.paused && !video.ended,
+      waiting: false,
     });
   }, 5000);
 }

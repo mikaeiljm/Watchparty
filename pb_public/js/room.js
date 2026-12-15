@@ -276,6 +276,15 @@ export function restoreRoomEntryUi(id, reason, canRetry) {
   state.roomHostToken = '';
   state.isRoomHost = false;
   state.latestRoomState = null;
+  clearTimeout(state.hostWaitTimer);
+  clearTimeout(state.hostWaitRecoveryTimer);
+  state.hostWaitTimer = undefined;
+  state.hostWaitRecoveryTimer = undefined;
+  state.hostWaitActive = false;
+  state.hostWaitReason = '';
+  state.hostWaitSuppressCommands = false;
+  state.hostWaitWasPlaying = false;
+  state.hostSeeking = false;
   updatePlayerPermissions();
   state.pendingRoomId = canRetry ? id : '';
   clearInterval(state.hostHeartbeat);

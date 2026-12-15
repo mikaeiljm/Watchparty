@@ -33,4 +33,12 @@ export const state = {
   latestRoomState: null,
   roomListRequestInProgress: false,
   roomListRefreshTimer: undefined,
+  hostWaitActive: false,
+  hostWaitReason: '',
+  hostWaitTimer: undefined,
+  hostWaitRecoveryTimer: undefined,
+  hostWaitWasPlaying: false,
+  hostWaitSuppressCommands: false,
+  hostSeeking: false,
+  hostLastStablePosition: 0,
 };

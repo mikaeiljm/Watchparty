@@ -102,6 +102,7 @@ routerAdd("POST", "/api/watchparty/rooms/create", (e) => {
     hostToken: hostToken,
     originalVideoUrl: "",
     playing: false,
+    waiting: false,
     position: 0,
     stateTimestamp: now,
     serverNow: now,
@@ -285,6 +286,7 @@ routerAdd("GET", "/api/watchparty/rooms/{roomId}", (e) => {
     isPrivate: room.getBool("isPrivate"),
     originalVideoUrl: room.get("originalVideoUrl") || "",
     playing: playing,
+    waiting: room.getBool("waiting"),
     position: Number(room.get("position")) || 0,
     stateTimestamp: stateTimestamp,
     serverNow: now,
@@ -320,6 +322,7 @@ routerAdd("POST", "/api/watchparty/rooms/{roomId}/command", (e) => {
       roomId: record.id,
       originalVideoUrl: record.get("originalVideoUrl") || "",
       playing: record.getBool("playing"),
+      waiting: record.getBool("waiting"),
       position: Number(record.get("position")) || 0,
       stateTimestamp: Number(record.get("stateTimestamp")) || 0,
       serverNow: Date.now(),
@@ -351,6 +354,17 @@ routerAdd("POST", "/api/watchparty/rooms/{roomId}/command", (e) => {
     room.set("originalVideoUrl", originalVideoUrl);
     room.set("position", body.position);
     room.set("playing", body.playing);
+    room.set("waiting", false);
+  } else if (action === "wait") {
+    if (!room.get("originalVideoUrl")) {
+      return e.json(400, { error: "The host must set a video before controlling playback." });
+    }
+    if (!validPosition(body.position)) {
+      return e.json(400, { error: "A valid playback position is required." });
+    }
+    room.set("position", body.position);
+    room.set("playing", false);
+    room.set("waiting", true);
   } else if (action === "play" || action === "pause" || action === "seek") {
     if (!room.get("originalVideoUrl")) {
       return e.json(400, { error: "The host must set a video before controlling playback." });
@@ -361,6 +375,7 @@ routerAdd("POST", "/api/watchparty/rooms/{roomId}/command", (e) => {
     room.set("position", body.position);
     if (action === "play") room.set("playing", true);
     if (action === "pause") room.set("playing", false);
+    room.set("waiting", false);
   } else if (action === "heartbeat") {
     if (!room.get("originalVideoUrl")) {
       return e.json(400, { error: "The host must set a video before sending heartbeats." });
@@ -370,6 +385,7 @@ routerAdd("POST", "/api/watchparty/rooms/{roomId}/command", (e) => {
     }
     room.set("position", body.position);
     room.set("playing", body.playing);
+    room.set("waiting", false);
   } else {
     return e.json(400, { error: "Unknown room command." });
   }
