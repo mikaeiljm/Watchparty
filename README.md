@@ -132,6 +132,18 @@ provider tries Aparat's newer video-info endpoint first and the legacy endpoint
 as a fallback. It returns HLS when enabled, otherwise the available MP4 qualities.
 The resolver currently supports Aparat page links only.
 
+## Room chat
+
+- Each room has a lightweight chat. Messages are stored one row per message in
+  `watch_messages` and broadcast over the same room realtime topic.
+- A guest can send at most 5 messages per 10 seconds in a room. Extra messages
+  return HTTP `429` with a clear English error, and the typed text stays in the
+  input.
+- Each room keeps only the newest 400 chat messages. Older messages are trimmed
+  automatically after inserts.
+- Chat messages include the movie timeline timestamp when playback is known;
+  before playback starts the timestamp is `[00:00:00]`.
+
 ## How room sync works
 
 ### Rooms and host access

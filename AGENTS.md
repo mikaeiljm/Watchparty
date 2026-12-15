@@ -40,5 +40,6 @@
 - Do not edit already-applied migrations; add a new timestamped file in `pb_migrations/` instead.
 - `watch_rooms` stores `created_at` (numeric milliseconds), `ownerIdHash`, `clientIpHash`, and `isPrivate` in addition to the host token hash and playback state; only hashes of the owner ID and client IP are stored. Existing rooms remain public (`isPrivate = false`).
 - `watch_rooms` and `watch_room_presence` have locked collection API rules; access them through the custom routes, not direct collection APIs.
+- `watch_messages` stores room chat (one row per message) with locked API rules. It includes `guestId` and indexes `(roomId, createdAt)` and `(roomId, guestId, createdAt)`. Chat POST enforces 5 messages / 10 seconds / guest / room (429), inserts+rate-check atomically in a transaction, and trims to the newest 400 messages per room with one parameterized SQL delete. Room deletion/cleanup must remove all room messages.
 - `docs/sample.json` is only a captured Aparat API example, not runtime input.
 - Keep `.gitignore` covering `/pocketbase`, `/pb_data/`, and `/node_modules/`.

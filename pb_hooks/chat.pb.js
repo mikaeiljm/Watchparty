@@ -78,6 +78,7 @@ routerAdd("POST", "/api/watchparty/rooms/{roomId}/messages", (e) => {
     return e.json(404, { error: "Guest identity not found." });
   }
 
+  const guestId = guest.id;
   const guestNumber = Number(guest.get("guestNumber"));
   const storedName = typeof guest.get("displayName") === "string" ? guest.get("displayName").trim() : "";
   const senderName = storedName || ("Guest-" + guestNumber);
@@ -89,26 +90,67 @@ routerAdd("POST", "/api/watchparty/rooms/{roomId}/messages", (e) => {
     : 0;
 
   const now = Date.now();
-  const collection = e.app.findCollectionByNameOrId("watch_messages");
-  const record = new Record(collection, {
-    roomId: roomId,
-    senderName: senderName,
-    message: message,
-    positionSeconds: safePosition,
-    createdAt: now,
-  });
-  e.app.save(record);
+  const rateLimitWindowMs = 10 * 1000;
+  const rateLimitMax = 5;
+  const maxMessagesPerRoom = 400;
+  const cutoff = now - rateLimitWindowMs;
 
-  const payload = {
-    type: "chat",
-    roomId: roomId,
-    id: record.id,
-    senderName: senderName,
-    message: message,
-    positionSeconds: safePosition,
-    timelineKnown: timelineKnown,
-    createdAt: now,
-  };
+  let rateLimited = false;
+  let payload = null;
+
+  try {
+    e.app.runInTransaction((txApp) => {
+      // Bound the query: we only need to know if 5 messages already exist in the window.
+      const recent = txApp.findRecordsByFilter(
+        "watch_messages",
+        "roomId = {:roomId} && guestId = {:guestId} && createdAt > {:cutoff}",
+        "-createdAt",
+        rateLimitMax,
+        0,
+        { roomId: roomId, guestId: guestId, cutoff: cutoff },
+      );
+      if (recent.length >= rateLimitMax) {
+        rateLimited = true;
+        return;
+      }
+
+      const collection = txApp.findCollectionByNameOrId("watch_messages");
+      const record = new Record(collection, {
+        roomId: roomId,
+        guestId: guestId,
+        senderName: senderName,
+        message: message,
+        positionSeconds: safePosition,
+        createdAt: now,
+      });
+      txApp.save(record);
+
+      // Keep only newest 400 messages per room with one parameterized SQL delete.
+      txApp.db().newQuery(
+        "DELETE FROM watch_messages WHERE roomId = {:roomId} AND id NOT IN (SELECT id FROM watch_messages WHERE roomId = {:roomId} ORDER BY createdAt DESC, id DESC LIMIT {:limit})",
+      ).bind({
+        roomId: roomId,
+        limit: maxMessagesPerRoom,
+      }).execute();
+
+      payload = {
+        type: "chat",
+        roomId: roomId,
+        id: record.id,
+        senderName: senderName,
+        message: message,
+        positionSeconds: safePosition,
+        timelineKnown: timelineKnown,
+        createdAt: now,
+      };
+    });
+  } catch (_err) {
+    return e.json(500, { error: "Could not send chat message." });
+  }
+
+  if (rateLimited) {
+    return e.json(429, { error: "You are sending messages too quickly. Please wait a few seconds and try again." });
+  }
 
   const topic = "watchparty-room-" + roomId;
   const msg = new SubscriptionMessage({

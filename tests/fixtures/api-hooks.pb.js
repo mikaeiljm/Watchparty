@@ -82,9 +82,57 @@ routerAdd("GET", "/api/watchparty/test/guest", (e) => {
   });
 });
 
+routerAdd("GET", "/api/watchparty/test/chat-stats", (e) => {
+  const query = e.request.url.query();
+  const roomId = query.get("roomId") || "";
+  const guestId = query.get("guestId") || "";
+
+  let filter = "1=1";
+  const params = {};
+  if (roomId) {
+    filter += " && roomId = {:roomId}";
+    params.roomId = roomId;
+  }
+  if (guestId) {
+    filter += " && guestId = {:guestId}";
+    params.guestId = guestId;
+  }
+
+  const rows = $app.findRecordsByFilter("watch_messages", filter, "-createdAt", 0, 0, params);
+  const oldest = rows.length ? rows[rows.length - 1] : null;
+  const newest = rows.length ? rows[0] : null;
+  return e.json(200, {
+    count: rows.length,
+    oldestCreatedAt: oldest ? Number(oldest.get("createdAt")) || 0 : 0,
+    newestCreatedAt: newest ? Number(newest.get("createdAt")) || 0 : 0,
+  });
+});
+
+routerAdd("GET", "/api/watchparty/test/guest-by-token", (e) => {
+  const token = e.request.url.query().get("token") || "";
+  if (!/^[A-Za-z0-9]{48}$/.test(token)) {
+    return e.json(400, { error: "Invalid token." });
+  }
+  const tokenHash = $security.sha256(token);
+  let record;
+  try {
+    record = $app.findFirstRecordByFilter("watch_guests", "tokenHash = {:tokenHash}", { tokenHash: tokenHash });
+  } catch (_error) {
+    return e.json(404, { error: "Guest not found." });
+  }
+  return e.json(200, {
+    id: record.id,
+    guestNumber: Number(record.get("guestNumber")),
+    displayName: record.get("displayName") || "",
+  });
+});
+
 routerAdd("POST", "/api/watchparty/test/reset", (e) => {
   const presence = $app.findRecordsByFilter("watch_room_presence", "1=1", "", 0, 0);
   for (const record of presence) $app.delete(record);
+
+  const messages = $app.findRecordsByFilter("watch_messages", "1=1", "", 0, 0);
+  for (const record of messages) $app.delete(record);
 
   const rooms = $app.findRecordsByFilter("watch_rooms", "1=1", "", 0, 0);
   for (const record of rooms) $app.delete(record);

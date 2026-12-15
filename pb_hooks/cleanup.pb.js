@@ -46,15 +46,8 @@ cronAdd("watchparty-cleanup", "*/10 * * * *", () => {
     );
     for (const presence of roomPresence) $app.delete(presence);
 
-    const roomMessages = $app.findRecordsByFilter(
-      "watch_messages",
-      "roomId = {:roomId}",
-      "",
-      0,
-      0,
-      { roomId: room.id },
-    );
-    for (const chatMessage of roomMessages) $app.delete(chatMessage);
+    // Remove all chat messages for the room in one SQL statement.
+    $app.db().newQuery("DELETE FROM watch_messages WHERE roomId = {:roomId}").bind({ roomId: room.id }).execute();
     $app.delete(room);
   }
 });

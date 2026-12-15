@@ -762,6 +762,10 @@ async function setGuestName(guestToken, displayName) {
   });
 }
 
+function sleep(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
 async function getGuestRecord(guestNumber) {
   return request(`/api/watchparty/test/guest?guestNumber=${encodeURIComponent(String(guestNumber))}`);
 }
@@ -856,4 +860,83 @@ test("validates guest display names", async () => {
 test("rejects guest name changes for unknown tokens", async () => {
   const response = await setGuestName("B".repeat(48), "Alice");
   assert.equal(response.status, 404, response.text);
+});
+
+async function createRoomAndGuest(ownerId = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa") {
+  const guest = await createGuest();
+  const room = await createRoom("Chat room", ownerId, false);
+  return { guest, room };
+}
+
+async function postChat(roomId, guestToken, message, timelineKnown = false, positionSeconds = 0) {
+  return request(`/api/watchparty/rooms/${encodeURIComponent(roomId)}/messages`, {
+    method: "POST",
+    body: { guestToken, message, timelineKnown, positionSeconds },
+  });
+}
+
+async function getChatMessages(roomId) {
+  return request(`/api/watchparty/rooms/${encodeURIComponent(roomId)}/messages`);
+}
+
+async function getChatStats(roomId, guestId = "") {
+  const params = new URLSearchParams({ roomId });
+  if (guestId) params.set("guestId", guestId);
+  return request(`/api/watchparty/test/chat-stats?${params.toString()}`);
+}
+
+async function getGuestByToken(token) {
+  return request(`/api/watchparty/test/guest-by-token?token=${encodeURIComponent(token)}`);
+}
+
+test("chat rate limit allows 5 messages per 10 seconds per guest per room", async () => {
+  const { guest, room } = await createRoomAndGuest("11111111111111111111111111111111");
+
+  for (let i = 0; i < 5; i++) {
+    const response = await postChat(room.roomId, guest.guestToken, `hello ${i}`, false, 0);
+    assert.equal(response.status, 200, response.text);
+    assert.equal(response.json.message, `hello ${i}`);
+    assert.equal(response.json.timelineKnown, false);
+    assert.equal(response.json.positionSeconds, 0);
+  }
+
+  const limited = await postChat(room.roomId, guest.guestToken, "sixth", false, 0);
+  assert.equal(limited.status, 429, limited.text);
+  assert.match(limited.json.error, /too quickly/i);
+
+  const stats = await getChatStats(room.roomId);
+  assert.equal(stats.status, 200, stats.text);
+  assert.equal(stats.json.count, 5);
+
+  // A different guest in the same room is not blocked by the first guest's limit.
+  const otherGuest = await createGuest();
+  const other = await postChat(room.roomId, otherGuest.guestToken, "other guest", false, 0);
+  assert.equal(other.status, 200, other.text);
+});
+
+test("chat keeps only the newest 400 messages per room", async () => {
+  const room = await createRoom("Cap room", "22222222222222222222222222222222", false);
+  // Use multiple guests to respect the 5-per-10s per-guest limit without sleeping.
+  const guests = [];
+  for (let i = 0; i < 81; i++) guests.push(await createGuest());
+
+  let n = 0;
+  for (const guest of guests) {
+    for (let j = 0; j < 5 && n < 405; j++, n++) {
+      const response = await postChat(room.roomId, guest.guestToken, `msg-${n}`, true, n);
+      assert.equal(response.status, 200, `n=${n} ${response.text}`);
+    }
+  }
+  assert.equal(n, 405);
+
+  const stats = await getChatStats(room.roomId);
+  assert.equal(stats.status, 200, stats.text);
+  assert.equal(stats.json.count, 400);
+
+  const messages = await getChatMessages(room.roomId);
+  assert.equal(messages.status, 200, messages.text);
+  assert.equal(messages.json.messages.length, 50);
+  assert.equal(messages.json.messages[0].message, "msg-355");
+  assert.equal(messages.json.messages[49].message, "msg-404");
+  assert.deepEqual(messages.json.messages.slice(0, 3).map((m) => m.message), ["msg-355", "msg-356", "msg-357"]);
 });
