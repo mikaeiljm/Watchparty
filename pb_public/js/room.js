@@ -25,6 +25,7 @@ import { clearPlayer, loadVideoUrl, waitForVideoMetadata } from './player.js';
 import {
   applyRoomState,
   beginHostHeartbeats,
+  clearStaleHostStateGuard,
   refreshRoomState,
   sendRoomCommand,
 } from './sync.js';
@@ -182,6 +183,7 @@ export function finishRoomExit(id, message) {
   state.hostHeartbeat = undefined;
   clearInterval(state.roomPresenceHeartbeat);
   state.roomPresenceHeartbeat = undefined;
+  clearStaleHostStateGuard();
   if (state.roomEventSource) {
     state.roomEventSource.close();
     state.roomEventSource = undefined;
@@ -291,6 +293,7 @@ export function restoreRoomEntryUi(id, reason, canRetry) {
   state.hostHeartbeat = undefined;
   clearInterval(state.roomPresenceHeartbeat);
   state.roomPresenceHeartbeat = undefined;
+  clearStaleHostStateGuard();
   if (state.roomEventSource) {
     state.roomEventSource.close();
     state.roomEventSource = undefined;

@@ -318,11 +318,14 @@ routerAdd("POST", "/api/watchparty/rooms/{roomId}/command", (e) => {
   }
 
   function stateForRoom(record) {
+    const waiting = record.getBool("waiting");
     return {
       roomId: record.id,
       originalVideoUrl: record.get("originalVideoUrl") || "",
       playing: record.getBool("playing"),
-      waiting: record.getBool("waiting"),
+      waiting: waiting,
+      // Extensible for future per-guest waiting; host is the only source today.
+      waitingFor: waiting ? { kind: "host" } : null,
       position: Number(record.get("position")) || 0,
       stateTimestamp: Number(record.get("stateTimestamp")) || 0,
       serverNow: Date.now(),
@@ -365,6 +368,7 @@ routerAdd("POST", "/api/watchparty/rooms/{roomId}/command", (e) => {
     room.set("position", body.position);
     room.set("playing", false);
     room.set("waiting", true);
+    // waitingFor is accepted for forward compatibility; host-wait is the only supported mode now.
   } else if (action === "play" || action === "pause" || action === "seek") {
     if (!room.get("originalVideoUrl")) {
       return e.json(400, { error: "The host must set a video before controlling playback." });
@@ -383,9 +387,13 @@ routerAdd("POST", "/api/watchparty/rooms/{roomId}/command", (e) => {
     if (!validPosition(body.position) || typeof body.playing !== "boolean") {
       return e.json(400, { error: "A valid playback position and playing state are required." });
     }
+    // Heartbeat is liveness/telemetry only. It must not clear waiting, resume playback,
+    // override manual pause, or override newer authoritative playback transitions.
+    if (room.getBool("waiting") || !room.getBool("playing")) {
+      return e.json(200, stateForRoom(room));
+    }
     room.set("position", body.position);
-    room.set("playing", body.playing);
-    room.set("waiting", false);
+    room.set("playing", true);
   } else {
     return e.json(400, { error: "Unknown room command." });
   }

@@ -893,6 +893,113 @@ test("host wait command pauses room and sets waiting flag", async () => {
   }
 });
 
+test("heartbeat does not clear waiting state", async () => {
+  let room;
+  try {
+    room = await createRoom("heartbeat-waiting");
+    await setVideo(room.roomId, room.hostToken);
+
+    const wait = await sendCommand(room.roomId, room.hostToken, "wait", { position: 10 });
+    assert.equal(wait.status, 200, wait.text);
+    assert.equal(wait.json.waiting, true);
+    assert.equal(wait.json.playing, false);
+
+    const heartbeat = await sendCommand(room.roomId, room.hostToken, "heartbeat", { position: 99, playing: true });
+    assert.equal(heartbeat.status, 200, heartbeat.text);
+    assert.equal(heartbeat.json.waiting, true);
+    assert.equal(heartbeat.json.playing, false);
+    assert.equal(heartbeat.json.position, 10);
+
+    const state = await getRoom(room.roomId);
+    assert.equal(state.status, 200, state.text);
+    assert.equal(state.json.waiting, true);
+    assert.equal(state.json.playing, false);
+    assert.equal(state.json.position, 10);
+  } finally {
+    await cleanupRoom(room);
+  }
+});
+
+test("heartbeat does not override manual pause", async () => {
+  let room;
+  try {
+    room = await createRoom("heartbeat-paused");
+    await setVideo(room.roomId, room.hostToken);
+
+    const pause = await sendCommand(room.roomId, room.hostToken, "pause", { position: 15 });
+    assert.equal(pause.status, 200, pause.text);
+    assert.equal(pause.json.playing, false);
+    assert.equal(pause.json.waiting, false);
+
+    const heartbeat = await sendCommand(room.roomId, room.hostToken, "heartbeat", { position: 20, playing: true });
+    assert.equal(heartbeat.status, 200, heartbeat.text);
+    assert.equal(heartbeat.json.playing, false);
+    assert.equal(heartbeat.json.waiting, false);
+    assert.equal(heartbeat.json.position, 15);
+
+    const state = await getRoom(room.roomId);
+    assert.equal(state.status, 200, state.text);
+    assert.equal(state.json.playing, false);
+    assert.equal(state.json.waiting, false);
+    assert.equal(state.json.position, 15);
+  } finally {
+    await cleanupRoom(room);
+  }
+});
+
+test("heartbeat updates position during normal playback", async () => {
+  let room;
+  try {
+    room = await createRoom("heartbeat-playing");
+    await setVideo(room.roomId, room.hostToken);
+
+    const play = await sendCommand(room.roomId, room.hostToken, "play", { position: 5 });
+    assert.equal(play.status, 200, play.text);
+    assert.equal(play.json.playing, true);
+
+    const heartbeat = await sendCommand(room.roomId, room.hostToken, "heartbeat", { position: 12, playing: true });
+    assert.equal(heartbeat.status, 200, heartbeat.text);
+    assert.equal(heartbeat.json.playing, true);
+    assert.equal(heartbeat.json.waiting, false);
+    assert.equal(heartbeat.json.position, 12);
+
+    const state = await getRoom(room.roomId);
+    assert.equal(state.status, 200, state.text);
+    assert.equal(state.json.playing, true);
+    assert.equal(state.json.waiting, false);
+    assert.equal(state.json.position, 12);
+  } finally {
+    await cleanupRoom(room);
+  }
+});
+
+test("delayed heartbeat does not override an authoritative pause", async () => {
+  let room;
+  try {
+    room = await createRoom("heartbeat-delayed");
+    await setVideo(room.roomId, room.hostToken);
+
+    await sendCommand(room.roomId, room.hostToken, "play", { position: 30 });
+    const pause = await sendCommand(room.roomId, room.hostToken, "pause", { position: 40 });
+    assert.equal(pause.status, 200, pause.text);
+
+    // Simulate a delayed heartbeat that was sent before pause but arrives after.
+    const heartbeat = await sendCommand(room.roomId, room.hostToken, "heartbeat", { position: 31, playing: true });
+    assert.equal(heartbeat.status, 200, heartbeat.text);
+    assert.equal(heartbeat.json.playing, false);
+    assert.equal(heartbeat.json.waiting, false);
+    assert.equal(heartbeat.json.position, 40);
+
+    const state = await getRoom(room.roomId);
+    assert.equal(state.status, 200, state.text);
+    assert.equal(state.json.playing, false);
+    assert.equal(state.json.waiting, false);
+    assert.equal(state.json.position, 40);
+  } finally {
+    await cleanupRoom(room);
+  }
+});
+
 async function createRoomAndGuest(ownerId = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa") {
   const guest = await createGuest();
   const room = await createRoom("Chat room", ownerId, false);

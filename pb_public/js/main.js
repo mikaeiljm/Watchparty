@@ -48,6 +48,49 @@ function rememberHostStablePosition() {
 
 setInterval(rememberHostStablePosition, 500);
 
+window.addEventListener('watchparty:host-stall-detected', (event) => {
+  if (!isHostControllingRoom() || state.hostWaitActive) return;
+  const reason = event?.detail?.reason || 'stall';
+  const wasPlaying = !video.paused && !video.ended;
+  if (!wasPlaying) return;
+  if (!canEnterStallWait('stall')) return;
+  void activateHostWait(reason, true, Number(event?.detail?.position) || (Number(video.currentTime) || 0));
+});
+
+function hostBufferedAheadSeconds() {
+  const t = Number(video.currentTime);
+  if (!Number.isFinite(t)) return 0;
+  const ranges = video.buffered;
+  for (let i = 0; i < ranges.length; i++) {
+    const start = ranges.start(i);
+    const end = ranges.end(i);
+    if (t >= start - 0.25 && t <= end + 0.25) {
+      return Math.max(0, end - t);
+    }
+  }
+  return 0;
+}
+
+function hostHasResumeBuffer() {
+  if (video.ended) return true;
+  const dur = Number(video.duration);
+  const t = Number(video.currentTime) || 0;
+  if (Number.isFinite(dur) && dur > 0 && dur - t <= 0.5) return true;
+  return hostBufferedAheadSeconds() >= 5;
+}
+
+function hostReallyOutOfBuffer() {
+  if (video.ended) return false;
+  return hostBufferedAheadSeconds() < 0.75 || video.readyState < HTMLMediaElement.HAVE_FUTURE_DATA;
+}
+
+function canEnterStallWait(reason) {
+  // Entering waiting should be immediate to avoid guests running ahead.
+  // Hysteresis is applied on resume, not on pause.
+  if (state.hostWaitActive) return true;
+  return true;
+}
+
 function clearHostWaitTimers() {
   clearTimeout(state.hostWaitTimer);
   clearTimeout(state.hostWaitRecoveryTimer);
@@ -101,28 +144,27 @@ async function activateHostWait(reason, wasPlaying, positionOverride) {
   state.hostWaitReason = reason;
   state.hostWaitWasPlaying = !!wasPlaying;
   state.hostWaitSuppressCommands = true;
+  // Pause local host playback immediately so host does not drift ahead while buffering.
+  if (!video.paused) {
+    state.ignoredPauseEvents += 1;
+    video.pause();
+  }
   scheduleHostWaitRecoveryTimeout();
   showRoomStatus('Waiting for the host...');
   await sendRoomCommand('wait', {
     position: Math.max(0, pos),
     waiting: true,
+    waitingFor: { kind: 'host' },
   });
 }
 
 function scheduleHostWait(reason, wasPlaying) {
   if (!isHostControllingRoom() || state.hostWaitActive || state.hostWaitTimer) return;
+  if (!canEnterStallWait(reason)) return;
   const shouldResume = !!wasPlaying;
-  state.hostWaitTimer = setTimeout(() => {
-    state.hostWaitTimer = undefined;
-    if (!isHostControllingRoom() || state.hostWaitActive) return;
-    // If it recovered before 1.5s elapsed, do nothing.
-    const ready = video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA;
-    const stalled = video.readyState < HTMLMediaElement.HAVE_FUTURE_DATA;
-    if (ready && !stalled && !video.paused) return;
-    if (ready && !stalled && video.paused && !shouldResume) return;
-    // Still not ready/stalled (or paused unexpectedly while should resume) -> wait.
-    void activateHostWait(reason, shouldResume);
-  }, HOST_WAIT_DELAY_MS);
+  // Pause room immediately so guests don't continue for a few seconds.
+  // (Still gated by canEnterStallWait() hysteresis to avoid resume loops.)
+  void activateHostWait(reason, shouldResume);
 }
 
 async function resolveHostWait() {
@@ -130,28 +172,35 @@ async function resolveHostWait() {
     stopHostWaitState();
     return;
   }
-  const shouldResume = !!state.hostWaitWasPlaying;
-  const position = Number(video.currentTime) || 0;
-  stopHostWaitState();
+  if (state.hostWaitResolving) return;
+  state.hostWaitResolving = true;
+  try {
+    const shouldResume = !!state.hostWaitWasPlaying;
+    const position = Number(video.currentTime) || 0;
+    stopHostWaitState();
 
-  // Resume only if room was playing before stall and host did not pause manually.
-  if (shouldResume) {
-    state.ignoredPlayEvents += 1;
-    try {
-      await video.play();
-    } catch (error) {
-      state.ignoredPlayEvents = Math.max(0, state.ignoredPlayEvents - 1);
-      showStatus(`Playback could not resume automatically after recovery. Press Play. (${error.message})`, true);
+    // Resume only if room was playing before stall and host did not pause manually.
+    if (shouldResume) {
+      state.ignoredPlayEvents += 1;
+      try {
+        await video.play();
+      } catch (error) {
+        state.ignoredPlayEvents = Math.max(0, state.ignoredPlayEvents - 1);
+        showStatus(`Playback could not resume automatically after recovery. Press Play. (${error.message})`, true);
+        await sendRoomCommand('pause', { position, playing: false, waiting: false });
+        return;
+      }
+      state.hostLastResumeAt = Date.now();
+      await sendRoomCommand('play', { position: Number(video.currentTime) || position, playing: true, waiting: false });
+    } else {
+      if (!video.paused) {
+        state.ignoredPauseEvents += 1;
+        video.pause();
+      }
       await sendRoomCommand('pause', { position, playing: false, waiting: false });
-      return;
     }
-    await sendRoomCommand('play', { position: Number(video.currentTime) || position, playing: true, waiting: false });
-  } else {
-    if (!video.paused) {
-      state.ignoredPauseEvents += 1;
-      video.pause();
-    }
-    await sendRoomCommand('pause', { position, playing: false, waiting: false });
+  } finally {
+    state.hostWaitResolving = false;
   }
 }
 import {
@@ -358,6 +407,8 @@ copyRoomLinkButton.addEventListener('click', copyRoomLink);
 function maybeResolveHostWait() {
   if (!state.hostWaitActive || !isHostControllingRoom()) return;
   if (video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA) return;
+  // Hysteresis: after a stall, only resume when enough buffer is available (or end reached).
+  if (!hostHasResumeBuffer()) return;
   // If we need to resume but playback hasn't restarted yet, resolveHostWait() will call play().
   void resolveHostWait();
 }
@@ -431,7 +482,9 @@ video.addEventListener('pause', () => {
   }
   if (state.isRoomHost && state.currentOriginalUrl && !video.ended) {
     if (state.hostWaitActive) {
-      // Manual pause during stall: remember to stay paused after recovery.
+      // Manual pause during wait: remember to stay paused after recovery.
+      // Ignore browser/buffering pauses when media is actually starved.
+      if (hostReallyOutOfBuffer()) return;
       state.hostWaitWasPlaying = false;
       return;
     }

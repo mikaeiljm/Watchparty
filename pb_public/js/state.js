@@ -41,4 +41,7 @@ export const state = {
   hostWaitSuppressCommands: false,
   hostSeeking: false,
   hostLastStablePosition: 0,
+  hostLastResumeAt: 0,
+  hostWaitResolving: false,
+  hostLastHeartbeatTime: undefined,
 };
