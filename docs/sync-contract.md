@@ -60,6 +60,32 @@ Payload fields:
 - `watchparty-stale-playback` cron (every minute): if `playing=true` and `stateTimestamp` is older than 60s, it transitions room to `playing=false`, `waiting=true`, sets a fresh `stateTimestamp=now`, and broadcasts the full canonical state with `action="stale-timeout"`.
 - Client-side stale guard (12s) provides fast local protection against guest drift/loops when host updates stop arriving.
 - Presence heartbeats are separate (`watch_room_presence`) and used for room activity/participant liveness metadata, not playback control.
+- Presence identity: `roomId` + `participantId` (session/browser tab id) is the unique presence key; `guestId` is stored as metadata for server-resolved system chat names.
+- Explicit leave (`POST /rooms/{id}/leave`) removes that presence record immediately.
+- The cleanup cron runs every minute and treats presence records with `lastSeenAt` older than 60 seconds as disconnected: it broadcasts a `left` system chat event (when `guestId` is known) and then deletes that presence record. Detection/announcement takes about 1 to 2 minutes (60s staleness threshold + up to ~60s cron interval). A quick refresh within 60 seconds keeps the same presence record alive via heartbeats, so it produces no leave/join messages.
+
+## Chat system events (current)
+
+System chat events are **not stored** in `watch_messages`, do not count toward the chat message cap/history, and are not returned by the messages history endpoint. They are broadcast on the existing room realtime topic (`watchparty-room-<roomId>`).
+
+Payload shape (generic/extensible):
+
+- `type`: `"system"`
+- `kind`: `"joined" | "left"` (future kinds may be added, e.g. `"connection-lost"`)
+- `guestId`: guest identity id (server-resolved)
+- `displayName`: server-resolved display name at the time of the event
+- `at`: server timestamp (ms)
+- `roomId`: room id
+
+Current producers:
+- `POST /api/watchparty/rooms/{roomId}/presence`: emits `joined` only when a presence record is created for the first time (not on refresh/heartbeat updates).
+- `POST /api/watchparty/rooms/{roomId}/leave`: emits `left` when an explicit leave removes an existing presence record.
+- `watchparty-cleanup` cron: emits `left` for stale/disconnected presence records older than 60s before deleting them.
+
+Constraints:
+- Display names are resolved on the server from the guest identity; clients must not supply/trust a name for system events.
+- Flood protection: at most 10 system events per minute per room (extra events are dropped).
+- Clients must render unknown `kind` values with a safe neutral fallback and must not show a system event back to its own `guestId`.
 
 ## Planned extension points (not implemented)
 
@@ -68,8 +94,8 @@ Payload fields:
 - Represent with `waiting=true`, `playing=false`, and `waitingFor.kind="guest"` plus `guestId`/`displayName`.
 - Clients already must render waiting message from `waitingFor` generically.
 
-### (b) Join/leave system messages in chat
-- Emit chat system messages for participant join/leave events.
+### (b) More system chat event kinds
+- Add more informational system event kinds as needed (e.g. reconnect notices) using the same generic payload.
 - Keep playback state and chat system events separate (chat is informational; room state remains authoritative for sync).
 
 ### (c) Disconnect-vs-leave notice

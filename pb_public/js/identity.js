@@ -29,6 +29,7 @@ function clearToken() {
 
 export const identity = {
   guestToken: '',
+  guestId: '',
   guestNumber: 0,
   displayName: '',
   isDefault: true,
@@ -37,6 +38,7 @@ export const identity = {
 
 function applyIdentity(data, token) {
   identity.guestToken = token;
+  identity.guestId = typeof data.guestId === 'string' ? data.guestId : identity.guestId;
   identity.guestNumber = Number(data.guestNumber) || 0;
   identity.displayName = typeof data.displayName === 'string' ? data.displayName : '';
   identity.isDefault = data.isDefault === true;

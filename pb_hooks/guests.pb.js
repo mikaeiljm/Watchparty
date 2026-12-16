@@ -31,6 +31,7 @@ routerAdd("POST", "/api/watchparty/guests", (e) => {
         });
         txApp.save(record);
         result = {
+          guestId: record.id,
           guestToken: token,
           guestNumber: nextNumber,
           displayName: defaultName(nextNumber),
@@ -70,6 +71,7 @@ routerAdd("POST", "/api/watchparty/guests/session", (e) => {
   const guestNumber = Number(record.get("guestNumber"));
   const storedName = typeof record.get("displayName") === "string" ? record.get("displayName").trim() : "";
   return e.json(200, {
+    guestId: record.id,
     guestNumber: guestNumber,
     displayName: storedName || defaultName(guestNumber),
     isDefault: !storedName,
@@ -124,6 +126,7 @@ routerAdd("POST", "/api/watchparty/guests/name", (e) => {
 
   const guestNumber = Number(record.get("guestNumber"));
   return e.json(200, {
+    guestId: record.id,
     guestNumber: guestNumber,
     displayName: trimmed || defaultName(guestNumber),
     isDefault: trimmed.length === 0,

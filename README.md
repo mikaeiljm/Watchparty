@@ -136,6 +136,16 @@ The resolver currently supports Aparat page links only.
 
 - Each room has a lightweight chat. Messages are stored one row per message in
   `watch_messages` and broadcast over the same room realtime topic.
+- Join/leave system messages appear as muted chat lines (for example
+  `Guest-1 joined` / `Guest-1 left`). They are broadcast as realtime `type:
+  "system"` events only (not stored in `watch_messages`, not in chat history,
+  and not counted toward message limits). The joining participant does not see
+  their own join line.
+- Explicit leave (Leave button) announces immediately. Closing a tab or losing
+  connection is announced by the cleanup cron after the presence record has been
+  stale for 60 seconds (detection/announcement takes about 1 to 2 minutes), then
+  that stale presence is removed. Refreshing within 60 seconds keeps the same
+  presence alive and produces no join/leave spam.
 - A guest can send at most 5 messages per 10 seconds in a room. Extra messages
   return HTTP `429` with a clear English error, and the typed text stays in the
   input.

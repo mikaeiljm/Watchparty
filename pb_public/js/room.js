@@ -102,10 +102,12 @@ function getRoomParticipantId() {
 async function sendRoomPresence() {
   if (!state.roomJoined || !state.roomId) return;
   try {
+    const body = { participantId: getRoomParticipantId() };
+    if (identity.guestToken) body.guestToken = identity.guestToken;
     await requestJson(`/api/watchparty/rooms/${encodeURIComponent(state.roomId)}/presence`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ participantId: getRoomParticipantId() }),
+      body: JSON.stringify(body),
     });
   } catch {
     // A missed presence heartbeat expires naturally and does not affect room playback.
@@ -351,7 +353,8 @@ function startRoomRealtime() {
     if (!state.roomJoined) return;
     try {
       const payload = JSON.parse(event.data);
-      if (payload.type === 'chat') {
+      if (payload.type === 'chat' || payload.type === 'system') {
+        if (payload.roomId !== state.roomId) return;
         handleChatRealtimeEvent(payload);
         return;
       }

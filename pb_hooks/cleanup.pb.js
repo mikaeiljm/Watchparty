@@ -1,20 +1,33 @@
 /// <reference path="../pb_data/types.d.ts" />
 
-cronAdd("watchparty-cleanup", "*/10 * * * *", () => {
+cronAdd("watchparty-cleanup", "* * * * *", () => {
   const now = Date.now();
-  const presenceCutoff = now - 5 * 60 * 1000;
+  const disconnectCutoff = now - 60 * 1000;
   const lifetimeCutoff = now - 12 * 60 * 60 * 1000;
   const idleCutoff = now - 60 * 60 * 1000;
+  const systemChat = require(`${__hooks}/lib/system-chat.js`);
 
+  // Announce unexpected disconnects (tab closed / lost connection) once the
+  // presence record is older than 60s, then delete that presence record.
+  // This is separate from explicit Leave and avoids refresh-spam (a quick
+  // refresh keeps the same presence record alive via heartbeats).
   const stalePresence = $app.findRecordsByFilter(
     "watch_room_presence",
     "lastSeenAt < {:cutoff}",
     "",
     0,
     0,
-    { cutoff: presenceCutoff },
+    { cutoff: disconnectCutoff },
   );
-  for (const presence of stalePresence) $app.delete(presence);
+  for (const presence of stalePresence) {
+    const guestId = String(presence.get("guestId") || "");
+    const roomId = String(presence.get("roomId") || "");
+    if (guestId && roomId) {
+      const displayName = systemChat.guestDisplayName($app, guestId);
+      systemChat.emitSystemEvent($app, roomId, "left", guestId, displayName, now);
+    }
+    $app.delete(presence);
+  }
 
   const staleRooms = $app.findRecordsByFilter(
     "watch_rooms",

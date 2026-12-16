@@ -30,8 +30,22 @@ function showChatStatus(message, isError = false) {
   chatStatus.classList.toggle('error', isError);
 }
 
+const MAX_CHAT_DOM_MESSAGES = 200;
+
 function clearChatMessages() {
   chatMessages.replaceChildren();
+}
+
+function trimChatMessages() {
+  while (chatMessages.children.length > MAX_CHAT_DOM_MESSAGES) {
+    chatMessages.removeChild(chatMessages.firstElementChild);
+  }
+}
+
+function appendChatItem(item) {
+  chatMessages.append(item);
+  trimChatMessages();
+  chatMessages.scrollTop = chatMessages.scrollHeight;
 }
 
 function renderMessage(payload) {
@@ -58,8 +72,27 @@ function renderMessage(payload) {
   body.textContent = String(payload.message || '');
 
   item.append(meta, body);
-  chatMessages.append(item);
-  chatMessages.scrollTop = chatMessages.scrollHeight;
+  appendChatItem(item);
+}
+
+function renderSystemMessage(payload) {
+  if (!payload || payload.type !== 'system') return;
+  // Do not show a participant's own join/leave event back to them.
+  if (payload.guestId && identity.guestId && payload.guestId === identity.guestId) return;
+
+  const item = document.createElement('div');
+  item.className = 'chat-message chat-system-message';
+
+  const body = document.createElement('p');
+  body.className = 'chat-body chat-system-body';
+  const displayName = String(payload.displayName || 'Guest');
+  let text = `${displayName} updated their status`;
+  if (payload.kind === 'joined') text = `${displayName} joined`;
+  else if (payload.kind === 'left') text = `${displayName} left`;
+  body.textContent = text;
+
+  item.append(body);
+  appendChatItem(item);
 }
 
 function isFullscreen() {
@@ -96,8 +129,14 @@ export function setChatOpen(open) {
 }
 
 export function handleChatRealtimeEvent(data) {
-  if (!data || data.type !== 'chat' || data.roomId !== state.roomId) return;
-  renderMessage(data);
+  if (!data || data.roomId !== state.roomId) return;
+  if (data.type === 'chat') {
+    renderMessage(data);
+    return;
+  }
+  if (data.type === 'system') {
+    renderSystemMessage(data);
+  }
 }
 
 export async function loadChatHistory(roomId) {

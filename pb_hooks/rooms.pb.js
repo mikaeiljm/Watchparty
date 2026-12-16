@@ -167,9 +167,14 @@ routerAdd("POST", "/api/watchparty/rooms/{roomId}/presence", (e) => {
     return e.json(400, { error: "A valid participant ID is required." });
   }
 
+  const systemChat = require(`${__hooks}/lib/system-chat.js`);
+  const guest = systemChat.resolveGuestByToken(e.app, body.guestToken);
+  const guestId = guest ? guest.id : "";
+
   const now = Date.now();
   const collection = e.app.findCollectionByNameOrId("watch_room_presence");
   let presence;
+  let isNew = false;
   try {
     presence = e.app.findFirstRecordByFilter(
       collection,
@@ -178,11 +183,15 @@ routerAdd("POST", "/api/watchparty/rooms/{roomId}/presence", (e) => {
     );
   } catch (_error) {
     presence = new Record(collection, { roomId: roomId, participantId: participantId });
+    isNew = true;
   }
 
   presence.set("lastSeenAt", now);
+  if (guestId) presence.set("guestId", guestId);
+  let joined = false;
   try {
     e.app.save(presence);
+    joined = isNew;
   } catch (_error) {
     // A concurrent first heartbeat may win the unique room/participant insert.
     try {
@@ -192,7 +201,10 @@ routerAdd("POST", "/api/watchparty/rooms/{roomId}/presence", (e) => {
         { roomId: roomId, participantId: participantId },
       );
       presence.set("lastSeenAt", now);
+      if (guestId) presence.set("guestId", guestId);
       e.app.save(presence);
+      // Another request created the record first; do not emit a duplicate join.
+      joined = false;
     } catch (_retryError) {
       return e.json(500, { error: "Could not update room presence." });
     }
@@ -203,6 +215,13 @@ routerAdd("POST", "/api/watchparty/rooms/{roomId}/presence", (e) => {
     room.set("last_activity_at", now);
     e.app.save(room);
   }
+
+  if (joined && guestId) {
+    // Broadcast to everyone else; the joining client skips its own guestId locally.
+    const displayName = systemChat.guestDisplayName(e.app, guestId);
+    systemChat.emitSystemEvent(e.app, roomId, "joined", guestId, displayName, now);
+  }
+
   return e.json(200, { ok: true });
 });
 
@@ -214,13 +233,20 @@ routerAdd("POST", "/api/watchparty/rooms/{roomId}/leave", (e) => {
     return e.json(400, { error: "A valid participant ID is required." });
   }
 
+  const systemChat = require(`${__hooks}/lib/system-chat.js`);
+  let leftGuestId = "";
   try {
     const presence = e.app.findFirstRecordByFilter(
       "watch_room_presence",
       "roomId = {:roomId} && participantId = {:participantId}",
       { roomId: roomId, participantId: participantId },
     );
+    leftGuestId = String(presence.get("guestId") || "");
     e.app.delete(presence);
+    if (leftGuestId) {
+      const displayName = systemChat.guestDisplayName(e.app, leftGuestId);
+      systemChat.emitSystemEvent(e.app, roomId, "left", leftGuestId, displayName, Date.now());
+    }
   } catch (_error) {
     // Leaving is idempotent; an absent or already-removed presence needs no action.
   }

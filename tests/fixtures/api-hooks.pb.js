@@ -108,6 +108,27 @@ routerAdd("GET", "/api/watchparty/test/guest", (e) => {
   });
 });
 
+routerAdd("POST", "/api/watchparty/test/presence", (e) => {
+  const body = e.requestInfo().body || {};
+  const roomId = String(body.roomId || "");
+  const participantId = String(body.participantId || "");
+  let presence;
+  try {
+    presence = $app.findFirstRecordByFilter(
+      "watch_room_presence",
+      "roomId = {:roomId} && participantId = {:participantId}",
+      { roomId: roomId, participantId: participantId },
+    );
+  } catch (_error) {
+    return e.json(404, { error: "Presence not found." });
+  }
+  if (typeof body.lastSeenAt === "number" && isFinite(body.lastSeenAt)) {
+    presence.set("lastSeenAt", body.lastSeenAt);
+  }
+  $app.save(presence);
+  return e.json(200, { ok: true });
+});
+
 routerAdd("GET", "/api/watchparty/test/chat-stats", (e) => {
   const query = e.request.url.query();
   const roomId = query.get("roomId") || "";

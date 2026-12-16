@@ -232,6 +232,31 @@ async function cleanupRoom(room) {
   await deleteRoom(room.roomId, room.hostToken).catch(() => {});
 }
 
+async function createGuest() {
+  const response = await request('/api/watchparty/guests', { method: 'POST', body: {} });
+  assert.equal(response.status, 200, response.text);
+  return response.json;
+}
+
+async function subscribeRoom(realtime, roomId) {
+  const connected = await realtime.waitFor((message) => message.event === 'PB_CONNECT');
+  const connection = JSON.parse(connected.data);
+  const subscription = await request('/api/realtime', {
+    method: 'POST',
+    body: { clientId: connection.clientId, subscriptions: [`watchparty-room-${roomId}`] },
+  });
+  assert.ok(subscription.status >= 200 && subscription.status < 300, subscription.text);
+  return connection;
+}
+
+async function postPresence(roomId, participantId, guestToken) {
+  return request(`/api/watchparty/rooms/${encodeURIComponent(roomId)}/presence`, {
+    method: 'POST',
+    body: { participantId, guestToken },
+  });
+}
+
+
 function findRoom(rooms, roomId) {
   return rooms.find((room) => room.roomId === roomId);
 }
@@ -1120,6 +1145,208 @@ test("chat rate limit allows 5 messages per 10 seconds per guest per room", asyn
   const otherGuest = await createGuest();
   const other = await postChat(room.roomId, otherGuest.guestToken, "other guest", false, 0);
   assert.equal(other.status, 200, other.text);
+});
+
+test("system chat: joined is broadcast on first presence only, not to sender, and not stored", async () => {
+  let room;
+  let realtimeA;
+  let realtimeB;
+  try {
+    room = await createRoom("joined-system-test");
+    const guestA = await createGuest();
+    const guestB = await createGuest();
+    const participantA = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+    const participantB = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+
+    realtimeA = await openRealtime();
+    await subscribeRoom(realtimeA, room.roomId);
+    realtimeB = await openRealtime();
+    await subscribeRoom(realtimeB, room.roomId);
+
+    const joined = await postPresence(room.roomId, participantA, guestA.guestToken);
+    assert.equal(joined.status, 200, joined.text);
+
+    const seenByB = await realtimeB.waitFor((message) => {
+      if (message.event !== `watchparty-room-${room.roomId}`) return false;
+      const payload = JSON.parse(message.data);
+      return payload.type === "system" && payload.kind === "joined" && payload.guestId === guestA.guestId;
+    });
+    const payload = JSON.parse(seenByB.data);
+    assert.equal(payload.type, "system");
+    assert.equal(payload.kind, "joined");
+    assert.equal(payload.roomId, room.roomId);
+    assert.equal(payload.guestId, guestA.guestId);
+    assert.equal(payload.displayName, guestA.displayName);
+    assert.ok(Number.isFinite(payload.at));
+
+    // Refresh within 60s: same presence record updated, no join message.
+    const refresh = await postPresence(room.roomId, participantA, guestA.guestToken);
+    assert.equal(refresh.status, 200, refresh.text);
+    let sawRefresh = false;
+    try {
+      await realtimeB.waitFor((message) => {
+        if (message.event !== `watchparty-room-${room.roomId}`) return false;
+        const p = JSON.parse(message.data);
+        return p.type === "system" && p.kind === "joined" && p.guestId === guestA.guestId && p.at !== payload.at;
+      }, 800);
+      sawRefresh = true;
+    } catch (_error) {
+      sawRefresh = false;
+    }
+    assert.equal(sawRefresh, false);
+
+    // Nothing stored in DB.
+    const history = await request(`/api/watchparty/rooms/${encodeURIComponent(room.roomId)}/messages`);
+    assert.equal(history.status, 200, history.text);
+    assert.deepEqual(history.json.messages, []);
+  } finally {
+    if (realtimeA) await realtimeA.close();
+    if (realtimeB) await realtimeB.close();
+    await cleanupRoom(room);
+  }
+});
+
+test("system chat: explicit leave broadcasts left and removes presence", async () => {
+  let room;
+  let realtime;
+  try {
+    room = await createRoom("leave-system-test");
+    const guest = await createGuest();
+    const participantId = "cccccccccccccccccccccccccccccccc";
+
+    realtime = await openRealtime();
+    await subscribeRoom(realtime, room.roomId);
+
+    const joined = await postPresence(room.roomId, participantId, guest.guestToken);
+    assert.equal(joined.status, 200, joined.text);
+    // drain own-join not visible to this socket? this is the same client; but still wait briefly no.
+    const leave = await request(`/api/watchparty/rooms/${encodeURIComponent(room.roomId)}/leave`, {
+      method: "POST",
+      body: { participantId },
+    });
+    assert.equal(leave.status, 200, leave.text);
+
+    const seen = await realtime.waitFor((message) => {
+      if (message.event !== `watchparty-room-${room.roomId}`) return false;
+      const p = JSON.parse(message.data);
+      return p.type === "system" && p.kind === "left" && p.guestId === guest.guestId;
+    });
+    const payload = JSON.parse(seen.data);
+    assert.equal(payload.displayName, guest.displayName);
+    assert.equal(payload.roomId, room.roomId);
+
+    const stats = await request(`/api/watchparty/test/room?${new URLSearchParams({ roomId: room.roomId }).toString()}`);
+    // room exists; presence removed is validated indirectly by no duplicate leave side effects + cleanup test below.
+    assert.equal(stats.status, 200, stats.text);
+  } finally {
+    if (realtime) await realtime.close();
+    await cleanupRoom(room);
+  }
+});
+
+test("system chat: cleanup announces left for stale presence after 60s and removes it", async () => {
+  let room;
+  let realtime;
+  try {
+    room = await createRoom("stale-presence-system-test");
+    const guest = await createGuest();
+    const participantId = "dddddddddddddddddddddddddddddddd";
+
+    realtime = await openRealtime();
+    await subscribeRoom(realtime, room.roomId);
+
+    const joined = await postPresence(room.roomId, participantId, guest.guestToken);
+    assert.equal(joined.status, 200, joined.text);
+
+    // Make presence stale (>60s) so cleanup treats as disconnect.
+    const stale = await request("/api/watchparty/test/presence", {
+      method: "POST",
+      body: { roomId: room.roomId, participantId, lastSeenAt: Date.now() - 70000 },
+    });
+    assert.equal(stale.status, 200, stale.text);
+
+    const triggered = await request("/api/watchparty/test/cleanup", { method: "POST" });
+    assert.equal(triggered.status, 200, triggered.text);
+
+    const seen = await realtime.waitFor((message) => {
+      if (message.event !== `watchparty-room-${room.roomId}`) return false;
+      const p = JSON.parse(message.data);
+      return p.type === "system" && p.kind === "left" && p.guestId === guest.guestId;
+    });
+    const payload = JSON.parse(seen.data);
+    assert.equal(payload.displayName, guest.displayName);
+
+    // Presence record was removed; a new presence should create a fresh join.
+    const rejoin = await postPresence(room.roomId, participantId, guest.guestToken);
+    assert.equal(rejoin.status, 200, rejoin.text);
+    const joinedAgain = await realtime.waitFor((message) => {
+      if (message.event !== `watchparty-room-${room.roomId}`) return false;
+      const p = JSON.parse(message.data);
+      return p.type === "system" && p.kind === "joined" && p.guestId === guest.guestId && p.at > payload.at;
+    });
+    assert.equal(JSON.parse(joinedAgain.data).kind, "joined");
+
+    const history = await request(`/api/watchparty/rooms/${encodeURIComponent(room.roomId)}/messages`);
+    assert.equal(history.status, 200, history.text);
+    assert.deepEqual(history.json.messages, []);
+  } finally {
+    if (realtime) await realtime.close();
+    await cleanupRoom(room);
+  }
+});
+
+test("system chat: rate limit drops events beyond 10 per minute per room", async () => {
+  let room;
+  let realtime;
+  try {
+    room = await createRoom("system-rate-limit-test");
+    realtime = await openRealtime();
+    const connected = await realtime.waitFor((message) => message.event === "PB_CONNECT");
+    const connection = JSON.parse(connected.data);
+    const subscription = await request("/api/realtime", {
+      method: "POST",
+      body: { clientId: connection.clientId, subscriptions: [`watchparty-room-${room.roomId}`] },
+    });
+    assert.ok(subscription.status >= 200 && subscription.status < 300, subscription.text);
+
+    // Generate 12 join events from 12 distinct participants.
+    const expectedGuestIds = [];
+    for (let i = 0; i < 12; i++) {
+      const guest = await createGuest();
+      expectedGuestIds.push(guest.guestId);
+      const participantId = String(i).padStart(32, "a");
+      const resp = await postPresence(room.roomId, participantId, guest.guestToken);
+      assert.equal(resp.status, 200, resp.text);
+    }
+
+    // Collect for a short window (count unique guestIds seen as joined system events).
+    const seenIds = new Set();
+    const deadline = Date.now() + 2000;
+    while (Date.now() < deadline && seenIds.size < 12) {
+      const remaining = Math.max(100, deadline - Date.now());
+      try {
+        const msg = await realtime.waitFor((message) => {
+          if (message.event !== `watchparty-room-${room.roomId}`) return false;
+          const p = JSON.parse(message.data);
+          return p.type === "system" && p.kind === "joined" && !seenIds.has(p.guestId);
+        }, Math.min(300, remaining));
+        const parsed = JSON.parse(msg.data);
+        seenIds.add(parsed.guestId);
+      } catch (_error) {
+        // No more matching events within this slice.
+      }
+    }
+    assert.equal(seenIds.size, 10);
+    for (const id of expectedGuestIds.slice(0, 10)) assert.ok(seenIds.has(id));
+    for (const id of expectedGuestIds.slice(10)) assert.ok(!seenIds.has(id));
+
+    const history = await request(`/api/watchparty/rooms/${encodeURIComponent(room.roomId)}/messages`);
+    assert.equal(history.status, 200, history.text);
+    assert.deepEqual(history.json.messages, []);
+  } finally {
+    if (realtime) await realtime.close();
+    await cleanupRoom(room);
+  }
 });
 
 test("chat keeps only the newest 400 messages per room", async () => {

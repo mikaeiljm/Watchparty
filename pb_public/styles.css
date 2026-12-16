@@ -227,6 +227,8 @@ select { max-width: 180px; padding: 7px 30px 7px 10px; border: 1px solid #34394a
 .chat-name { color: #f3f5fa; font-size: 14px; font-weight: 700; overflow-wrap: anywhere; }
 .chat-time { color: #9da2ff; font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .chat-body { margin: 0; color: #dce0eb; font-size: 14px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
+.chat-system-message { padding: 6px 0; border-bottom-color: #252a39; }
+.chat-system-body { color: #aeb6cd; font-size: 13px; font-style: italic; text-align: center; }
 .chat-status { min-height: 1.2em; margin: 10px 0 0; color: #a4a9b8; font-size: 13px; line-height: 1.5; }
 .chat-status.error { color: #ffaaa9; }
 .chat-form { margin-top: 12px; }
