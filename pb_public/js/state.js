@@ -44,4 +44,8 @@ export const state = {
   hostLastResumeAt: 0,
   hostWaitResolving: false,
   hostLastHeartbeatTime: undefined,
+  hostConnectivityLost: false,
+  hostConnectivityPendingFailure: false,
+  hostConnectivityRecovering: false,
+  hostConnectivityListenersBound: false,
 };

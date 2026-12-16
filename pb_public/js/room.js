@@ -27,6 +27,7 @@ import {
   beginHostHeartbeats,
   clearStaleHostStateGuard,
   refreshRoomState,
+  resetHostConnectivity,
   sendRoomCommand,
 } from './sync.js';
 import { refreshRoomList } from './lobby.js';
@@ -184,6 +185,7 @@ export function finishRoomExit(id, message) {
   clearInterval(state.roomPresenceHeartbeat);
   state.roomPresenceHeartbeat = undefined;
   clearStaleHostStateGuard();
+  resetHostConnectivity();
   if (state.roomEventSource) {
     state.roomEventSource.close();
     state.roomEventSource = undefined;
@@ -294,6 +296,7 @@ export function restoreRoomEntryUi(id, reason, canRetry) {
   clearInterval(state.roomPresenceHeartbeat);
   state.roomPresenceHeartbeat = undefined;
   clearStaleHostStateGuard();
+  resetHostConnectivity();
   if (state.roomEventSource) {
     state.roomEventSource.close();
     state.roomEventSource = undefined;

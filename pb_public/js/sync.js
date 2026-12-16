@@ -4,6 +4,86 @@ import { fetchRoomState, requestJson } from './api.js';
 import { loadVideoUrl, waitForVideoMetadata } from './player.js';
 import { showRoomStatus } from './ui.js';
 
+let hostConnectivityController = null;
+
+export function setHostConnectivityController(controller) {
+  hostConnectivityController = controller;
+}
+
+export function resetHostConnectivity() {
+  sharedState.hostConnectivityLost = false;
+  sharedState.hostConnectivityPendingFailure = false;
+  sharedState.hostConnectivityRecovering = false;
+}
+
+function hostWaitCommandExtra() {
+  return {
+    position: Number(video.currentTime) || 0,
+    waiting: true,
+    waitingFor: { kind: 'host' },
+  };
+}
+
+function loseHostConnectivity(reason) {
+  if (!sharedState.roomJoined || !sharedState.isRoomHost || !hostConnectivityController) return;
+  if (sharedState.hostConnectivityLost || sharedState.hostConnectivityRecovering) return;
+  sharedState.hostConnectivityLost = true;
+  sharedState.hostConnectivityPendingFailure = false;
+  hostConnectivityController.enterWait({
+    reason,
+    wasPlaying: !video.paused && !video.ended,
+    position: Number(video.currentTime) || 0,
+  });
+}
+
+function beginHostConnectivityRecovery() {
+  if (!sharedState.hostConnectivityLost || sharedState.hostConnectivityRecovering) return;
+  if (!sharedState.roomJoined || !sharedState.isRoomHost) {
+    resetHostConnectivity();
+    return;
+  }
+  sharedState.hostConnectivityRecovering = true;
+  void (async () => {
+    let resumed = false;
+    try {
+      // The room must be authoritatively waiting before guests are allowed to resume.
+      const waitSent = await sendRoomCommand('wait', hostWaitCommandExtra());
+      if (waitSent === false) return; // still disconnected; keep retrying from the heartbeat timer
+      resumed = true;
+      await hostConnectivityController?.resume?.();
+    } finally {
+      sharedState.hostConnectivityRecovering = false;
+      if (resumed) sharedState.hostConnectivityLost = false;
+    }
+  })();
+}
+
+function noteHostNetworkFailure(error) {
+  if (!sharedState.roomJoined || !sharedState.isRoomHost) return;
+  // HTTP error statuses are server replies, not lost connectivity.
+  if (error && typeof error.status === 'number') return;
+  if (sharedState.hostConnectivityLost || sharedState.hostConnectivityRecovering) return;
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    loseHostConnectivity('offline');
+    return;
+  }
+  if (sharedState.hostConnectivityPendingFailure) {
+    loseHostConnectivity('network');
+    return;
+  }
+  // One rejected request can be transient; ignore it if the next request succeeds.
+  sharedState.hostConnectivityPendingFailure = true;
+}
+
+function noteHostNetworkSuccess() {
+  if (!sharedState.roomJoined || !sharedState.isRoomHost) return;
+  if (sharedState.hostConnectivityLost) {
+    beginHostConnectivityRecovery();
+    return;
+  }
+  sharedState.hostConnectivityPendingFailure = false;
+}
+
 export function observeServerClock(state, requestStarted, receivedAt) {
   if (!Number.isFinite(state.serverNow)) return;
   const localMidpoint = (requestStarted + receivedAt) / 2;
@@ -249,8 +329,15 @@ export async function sendRoomCommand(action, extra = {}) {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(command),
       });
+      noteHostNetworkSuccess();
+      return true;
     } catch (error) {
-      showRoomStatus(`Host command failed: ${error.message}`, true);
+      noteHostNetworkFailure(error);
+      const httpError = typeof error?.status === 'number';
+      if (httpError || (!sharedState.hostConnectivityLost && !sharedState.hostConnectivityPendingFailure)) {
+        showRoomStatus(`Host command failed: ${error.message}`, true);
+      }
+      return false;
     }
   };
 
@@ -260,8 +347,26 @@ export async function sendRoomCommand(action, extra = {}) {
 
 export function beginHostHeartbeats() {
   clearInterval(sharedState.hostHeartbeat);
+  if (typeof window !== 'undefined' && !sharedState.hostConnectivityListenersBound) {
+    sharedState.hostConnectivityListenersBound = true;
+    window.addEventListener('offline', () => {
+      if (!sharedState.roomJoined || !sharedState.isRoomHost) return;
+      loseHostConnectivity('offline');
+    });
+    window.addEventListener('online', () => {
+      if (!sharedState.roomJoined || !sharedState.isRoomHost) return;
+      beginHostConnectivityRecovery();
+    });
+  }
   sharedState.hostHeartbeat = setInterval(() => {
     if (!sharedState.roomJoined || !sharedState.isRoomHost || !sharedState.currentOriginalUrl) return;
+    if (sharedState.hostConnectivityLost) {
+      if (!sharedState.hostConnectivityRecovering) {
+        // Keep retrying the wait command while the room is disconnected.
+        void sendRoomCommand('wait', hostWaitCommandExtra());
+      }
+      return;
+    }
     if (sharedState.hostWaitActive || sharedState.hostWaitSuppressCommands) return;
     const playing = !video.paused && !video.ended;
     const stalled = video.readyState < HTMLMediaElement.HAVE_FUTURE_DATA;

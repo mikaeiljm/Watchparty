@@ -28,7 +28,7 @@ import { state } from './state.js';
 import { showRoomStatus, showStatus } from './ui.js';
 import { identity, initIdentity, updateIdentityName } from './identity.js';
 import { describeMediaError, loadVideoUrl } from './player.js';
-import { applyRoomPlayback, sendRoomCommand } from './sync.js';
+import { applyRoomPlayback, sendRoomCommand, setHostConnectivityController } from './sync.js';
 
 const HOST_WAIT_DELAY_MS = 1500;
 const HOST_WAIT_RECOVERY_MS = 30000;
@@ -127,6 +127,11 @@ function scheduleHostWaitRecoveryTimeout() {
   clearTimeout(state.hostWaitRecoveryTimer);
   state.hostWaitRecoveryTimer = setTimeout(() => {
     if (!state.hostWaitActive || !isHostControllingRoom()) return;
+    // A disconnected host stays in the wait flow until connectivity returns.
+    if (state.hostConnectivityLost) {
+      scheduleHostWaitRecoveryTimeout();
+      return;
+    }
     // If still not ready, report error but keep paused/waiting.
     if (video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA) {
       failHostWait();
@@ -203,6 +208,24 @@ async function resolveHostWait() {
     state.hostWaitResolving = false;
   }
 }
+
+setHostConnectivityController({
+  enterWait({ position, wasPlaying }) {
+    if (!isHostControllingRoom()) return;
+    if (state.hostWaitActive) {
+      state.hostWaitReason = 'connectivity';
+      void sendRoomCommand('wait', { position, waiting: true, waitingFor: { kind: 'host' } });
+    } else {
+      void activateHostWait('connectivity', !!wasPlaying, position);
+    }
+    showRoomStatus('Connection lost. Waiting to reconnect...');
+  },
+  resume() {
+    // Reuse the existing resume path, including buffer hysteresis.
+    if (state.hostWaitActive && state.hostWaitWasPlaying && !hostHasResumeBuffer()) return Promise.resolve();
+    return resolveHostWait();
+  },
+});
 import {
   cancelRoomPreview,
   createRoom,
