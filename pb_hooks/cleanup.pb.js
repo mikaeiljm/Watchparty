@@ -53,6 +53,7 @@ cronAdd("watchparty-cleanup", "*/10 * * * *", () => {
 });
 
 cronAdd("watchparty-stale-playback", "* * * * *", () => {
+  const roomState = require(`${__hooks}/lib/room-state.js`);
   const cutoff = Date.now() - 60 * 1000;
   const staleRooms = $app.findRecordsByFilter(
     "watch_rooms",
@@ -64,26 +65,13 @@ cronAdd("watchparty-stale-playback", "* * * * *", () => {
   );
 
   for (const room of staleRooms) {
+    const now = Date.now();
     room.set("playing", false);
+    room.set("waiting", true);
+    room.set("stateTimestamp", now);
     $app.save(room);
 
-    const topic = "watchparty-room-" + room.id;
-    const state = {
-      roomId: room.id,
-      originalVideoUrl: room.get("originalVideoUrl") || "",
-      playing: false,
-      position: Number(room.get("position")) || 0,
-      stateTimestamp: Number(room.get("stateTimestamp")) || 0,
-      serverNow: Date.now(),
-    };
-    const message = new SubscriptionMessage({
-      name: topic,
-      data: JSON.stringify(state),
-    });
-    const clients = $app.subscriptionsBroker().clients();
-    for (const clientId in clients) {
-      const client = clients[clientId];
-      if (client.hasSubscription(topic)) client.send(message);
-    }
+    // Broadcast full canonical state (includes waitingFor/action/serverNow).
+    roomState.broadcastRoomState($app, room, "stale-timeout");
   }
 });

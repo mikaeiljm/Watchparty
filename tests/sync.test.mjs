@@ -167,11 +167,12 @@ test('manual pause (fresh) is not interpreted as host disconnection', async () =
 });
 
 
-test('normal playback drift of 5s does not seek or pause', async () => {
+test('heartbeat drift of 5s does not seek or pause', async () => {
   const { mod, state, video } = await loadSync();
   const now = Date.now();
   const s = freshPlayingState(0, { position: 20, playing: true, stateTimestamp: now });
   s.serverNow = now;
+  s.action = 'heartbeat';
   video.currentTime = 25; // 5s ahead
   video.paused = false;
 
@@ -184,11 +185,12 @@ test('normal playback drift of 5s does not seek or pause', async () => {
   assert.equal(state.ignoredPauseEvents, 0);
 });
 
-test('normal playback drift of exactly 10s does not seek', async () => {
+test('heartbeat drift of exactly 10s does not seek', async () => {
   const { mod, state, video } = await loadSync();
   const now = Date.now();
   const s = freshPlayingState(0, { position: 20, playing: true, stateTimestamp: now });
   s.serverNow = now;
+  s.action = 'heartbeat';
   video.currentTime = 30; // exactly 10s ahead
 
   await mod.applyRoomState(s, now, now);
@@ -198,11 +200,42 @@ test('normal playback drift of exactly 10s does not seek', async () => {
   assert.equal(video.paused, false);
 });
 
-test('normal playback drift greater than 10s is corrected', async () => {
+test('heartbeat drift of 6s is not corrected (10s heartbeat tolerance)', async () => {
   const { mod, state, video } = await loadSync();
   const now = Date.now();
   const s = freshPlayingState(0, { position: 20, playing: true, stateTimestamp: now });
   s.serverNow = now;
+  s.action = 'heartbeat';
+  video.currentTime = 26; // 6s drift
+
+  await mod.applyRoomState(s, now, now);
+
+  assert.equal(state.ignoredSeekEvents, 0);
+  assert.equal(video.currentTime, 26);
+  assert.equal(video.paused, false);
+});
+
+test('explicit host seek of 6s is followed (1.5s command threshold)', async () => {
+  const { mod, state, video } = await loadSync();
+  const now = Date.now();
+  const s = freshPlayingState(0, { position: 20, playing: true, stateTimestamp: now });
+  s.serverNow = now;
+  s.action = 'seek';
+  video.currentTime = 26; // 6s drift
+
+  await mod.applyRoomState(s, now, now);
+
+  assert.equal(state.ignoredSeekEvents, 1);
+  assert.ok(Math.abs(video.currentTime - 20) < 0.1);
+  assert.equal(video.paused, false);
+});
+
+test('heartbeat drift greater than 10s is corrected', async () => {
+  const { mod, state, video } = await loadSync();
+  const now = Date.now();
+  const s = freshPlayingState(0, { position: 20, playing: true, stateTimestamp: now });
+  s.serverNow = now;
+  s.action = 'heartbeat';
   video.currentTime = 31; // 11s ahead
 
   await mod.applyRoomState(s, now, now);
@@ -212,22 +245,24 @@ test('normal playback drift greater than 10s is corrected', async () => {
   assert.equal(video.paused, false);
 });
 
-test('negative drift (guest behind) uses same 10s tolerance', async () => {
+test('negative heartbeat drift uses same 10s tolerance', async () => {
   const { mod, state, video } = await loadSync();
   const now = Date.now();
   const s = freshPlayingState(0, { position: 20, playing: true, stateTimestamp: now });
   s.serverNow = now;
-  video.currentTime = 10; // exactly 10s behind
+  s.action = 'heartbeat';
+  video.currentTime = 10.5; // ~9.5s behind (within 10s even with small elapsed)
   await mod.applyRoomState(s, now, now);
-  assert.equal(video.currentTime, 10);
+  assert.equal(video.currentTime, 10.5);
   assert.equal(state.ignoredSeekEvents, 0);
 
   const now2 = Date.now();
   const s2 = freshPlayingState(0, { position: 20, playing: true, stateTimestamp: now2 });
   s2.serverNow = now2;
-  video.currentTime = 9; // 11s behind
+  s2.action = 'heartbeat';
+  video.currentTime = 9; // ~11s behind
   await mod.applyRoomState(s2, now2, now2);
-  assert.equal(video.currentTime, 20);
+  assert.ok(Math.abs(video.currentTime - 20) < 0.1);
   assert.equal(state.ignoredSeekEvents, 1);
 });
 
@@ -263,6 +298,22 @@ test('stale host freeze still works with larger drift tolerance', async () => {
   assert.equal(video.paused, true);
   assert.equal(video.currentTime, 8); // preserves last valid position
   assert.ok(statuses.includes('Waiting for the host...'));
+});
+
+test('waitingFor guest renders generic waiting message (no host assumption)', async () => {
+  const { mod, state, video, statuses } = await loadSync();
+  const now = Date.now();
+  const s = freshPlayingState(0, { position: 20, playing: false, waiting: true, stateTimestamp: now });
+  s.serverNow = now;
+  s.action = 'wait';
+  s.waitingFor = { kind: 'guest', guestId: 'g1', displayName: 'Guest-2' };
+  video.currentTime = 20;
+  video.paused = false;
+
+  await mod.applyRoomState(s, now, now);
+
+  assert.equal(video.paused, true);
+  assert.ok(statuses.includes('Waiting for Guest-2...'));
 });
 
 test('manual pause remains paused even when state would drift-correct on resume', async () => {

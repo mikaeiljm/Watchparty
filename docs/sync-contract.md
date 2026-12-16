@@ -1,0 +1,78 @@
+# Watch Party Sync Contract
+
+This document describes the current room sync state contract and the intended extension points for future sync features. It is a contract/reference, not a full design for unimplemented features.
+
+## State payload (canonical)
+
+Built by `pb_hooks/lib/room-state.js` (`roomStateForRecord`) and used by:
+
+- `POST /api/watchparty/rooms/{roomId}/command` responses (command route)
+- `GET /api/watchparty/rooms/{roomId}` (room fetch; same fields, plus `roomName`/`active`/`isPrivate`)
+- realtime broadcasts (`watchparty-room-<roomId>`), including stale-playback cron transitions
+
+Payload fields:
+
+- `roomId` (string): room id.
+- `originalVideoUrl` (string): current source URL (empty before host sets video).
+- `playing` (boolean): authoritative playback intent.
+- `waiting` (boolean): room is paused waiting for someone to recover.
+- `waitingFor` (`null` or object): who/what the room is waiting for when `waiting` is true.
+  - Current shape: `{ kind: "host" }`
+  - Generic/extensible shape: `{ kind: "host" | "guest", guestId?, displayName? }`
+  - Clients must render from `waitingFor` and must not assume host-only waiting.
+- `position` (number): authoritative playback position in seconds.
+- `stateTimestamp` (number, ms): server timestamp for this authoritative state.
+- `serverNow` (number, ms): server clock at response/broadcast time (used by clients for clock offset estimation).
+- `action` (string, optional): command/reason that produced the state (present on command responses/broadcasts where available).
+
+`action` values currently produced:
+
+- Host commands: `setVideo`, `wait`, `play`, `pause`, `seek`, `heartbeat`
+- Server cleanup: `stale-timeout` (stale playback cron)
+
+## Who may send what
+
+- Host only (requires valid host token): `POST /api/watchparty/rooms/{roomId}/command` with actions `setVideo`, `wait`, `play`, `pause`, `seek`, `heartbeat`.
+- Guests: no playback control commands; they receive state via realtime subscription and can fetch room state.
+- Server (cron/internal): may persist and broadcast authoritative state transitions (e.g. stale playback timeout).
+
+## Guest reaction rules (current)
+
+- States older than the latest applied `stateTimestamp` are ignored.
+- `waiting=true`:
+  - pause locally, clear local stale-host freeze, show waiting message from `waitingFor`.
+  - keep position pinned to host/waiting position (only large drift correction >5s while waiting).
+- Normal playback sync (not waiting, not locally stale-frozen):
+  - periodic `heartbeat` updates tolerate drift up to **10s** (no seek for small jitter/drift).
+  - explicit host commands (`seek`, `play`, `pause`, `setVideo`, and non-heartbeat recovery states) are followed promptly when drift is > **1.5s**.
+  - play/pause is applied to match authoritative state.
+- Local stale-host safety (guest-side): if a playing state becomes stale (>12s by server-clock-adjusted age), guest pauses locally, freezes extrapolation, and shows waiting-for-host UI until a fresh authoritative non-stale state arrives. This is a safety net; server-side transitions are authoritative when present.
+
+## Host behavior notes (current)
+
+- Host sends `wait` when buffering/stall/quality switch is detected (after immediate local pause) and resumes with explicit `play`/`pause` after recovery.
+- Heartbeats are periodic telemetry (5s) and are suppressed during active host wait/reload suppression.
+- Manual pause is authoritative (`pause` action) and must not be resumed by heartbeats.
+
+## Disconnect / staleness detection (today)
+
+- Host heartbeat command updates room `stateTimestamp`/position while actively playing (and is ignored when room is waiting or manually paused).
+- `watchparty-stale-playback` cron (every minute): if `playing=true` and `stateTimestamp` is older than 60s, it transitions room to `playing=false`, `waiting=true`, sets a fresh `stateTimestamp=now`, and broadcasts the full canonical state with `action="stale-timeout"`.
+- Client-side stale guard (12s) provides fast local protection against guest drift/loops when host updates stop arriving.
+- Presence heartbeats are separate (`watch_room_presence`) and used for room activity/participant liveness metadata, not playback control.
+
+## Planned extension points (not implemented)
+
+### (a) Optional "wait for guests"
+- Add a room mode/setting where selected guest buffering/disconnect can place room into waiting.
+- Represent with `waiting=true`, `playing=false`, and `waitingFor.kind="guest"` plus `guestId`/`displayName`.
+- Clients already must render waiting message from `waitingFor` generically.
+
+### (b) Join/leave system messages in chat
+- Emit chat system messages for participant join/leave events.
+- Keep playback state and chat system events separate (chat is informational; room state remains authoritative for sync).
+
+### (c) Disconnect-vs-leave notice
+- Distinguish intentional leave (`POST /rooms/{id}/leave`, presence removed) from unexpected disconnect/stale presence (presence record ages out / heartbeat timeout without leave).
+- When waiting is caused by unexpected disconnect, include/derive participant identity in `waitingFor` and show a notice naming who the room is waiting for.
+- Do not treat an explicit leave the same as a connection loss.

@@ -101,9 +101,16 @@ export function applyRoomPlayback(state) {
       video.pause();
     }
     // Keep guests pinned to host position while waiting (no extrapolation).
-    const whoName = state.waitingFor?.displayName || state.waitingFor?.name;
-    const whoKind = state.waitingFor?.kind || 'host';
-    showRoomStatus(whoKind === 'guest' && whoName ? `Waiting for ${whoName}...` : 'Waiting for the host...');
+    // waitingFor is generic for future guest-wait; render from it, don't assume host.
+    const waitingFor = state.waitingFor && typeof state.waitingFor === 'object' ? state.waitingFor : { kind: 'host' };
+    const whoName = waitingFor.displayName || waitingFor.name || (waitingFor.guestId ? String(waitingFor.guestId) : '');
+    let waitingMessage = 'Waiting for the host...';
+    if (waitingFor.kind === 'guest') {
+      waitingMessage = whoName ? `Waiting for ${whoName}...` : 'Waiting for a guest...';
+    } else if (whoName) {
+      waitingMessage = `Waiting for ${whoName}...`;
+    }
+    showRoomStatus(waitingMessage);
     // Seek only if very far from host waiting position.
     const expectedWaiting = Number(state.position) || 0;
     const diffWaiting = Number.isFinite(video.currentTime) ? Math.abs(video.currentTime - expectedWaiting) : 0;
@@ -129,8 +136,10 @@ export function applyRoomPlayback(state) {
   const diff = Number.isFinite(expected) && Number.isFinite(video.currentTime)
     ? Math.abs(video.currentTime - expected)
     : 0;
-  // During normal playback, allow small drift and correct only when it exceeds 10s.
-  if (diff > 10) {
+  // Periodic heartbeats tolerate drift (smooth playback). Explicit host commands
+  // (seek/play/pause/setVideo/wait recovery) should be followed promptly.
+  const seekThreshold = state.action === 'heartbeat' ? 10 : 1.5;
+  if (diff > seekThreshold) {
     sharedState.ignoredSeekEvents += 1;
     const target = Number.isFinite(video.duration) ? Math.min(expected, video.duration) : expected;
     video.currentTime = target;

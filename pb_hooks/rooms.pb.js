@@ -279,15 +279,19 @@ routerAdd("GET", "/api/watchparty/rooms/{roomId}", (e) => {
   const stateTimestamp = Number(room.get("stateTimestamp")) || 0;
   const playing = room.getBool("playing") && now - stateTimestamp <= 60 * 1000;
 
+  const roomState = require(`${__hooks}/lib/room-state.js`);
+  const base = roomState.roomStateForRecord(room);
+
   return e.json(200, {
     roomId: room.id,
     roomName: room.get("roomName") || "",
     active: active,
     isPrivate: room.getBool("isPrivate"),
-    originalVideoUrl: room.get("originalVideoUrl") || "",
+    originalVideoUrl: base.originalVideoUrl,
     playing: playing,
-    waiting: room.getBool("waiting"),
-    position: Number(room.get("position")) || 0,
+    waiting: base.waiting,
+    waitingFor: base.waitingFor,
+    position: base.position,
     stateTimestamp: stateTimestamp,
     serverNow: now,
   });
@@ -317,31 +321,14 @@ routerAdd("POST", "/api/watchparty/rooms/{roomId}/command", (e) => {
     return typeof value === "number" && isFinite(value) && value >= 0 && value <= 31536000;
   }
 
-  function stateForRoom(record) {
-    const waiting = record.getBool("waiting");
-    return {
-      roomId: record.id,
-      originalVideoUrl: record.get("originalVideoUrl") || "",
-      playing: record.getBool("playing"),
-      waiting: waiting,
-      // Extensible for future per-guest waiting; host is the only source today.
-      waitingFor: waiting ? { kind: "host" } : null,
-      position: Number(record.get("position")) || 0,
-      stateTimestamp: Number(record.get("stateTimestamp")) || 0,
-      serverNow: Date.now(),
-    };
+  const roomStateLib = require(`${__hooks}/lib/room-state.js`);
+
+  function stateForRoom(record, action) {
+    return roomStateLib.roomStateForRecord(record, action);
   }
 
-  function broadcastState(state) {
-    const message = new SubscriptionMessage({
-      name: topic,
-      data: JSON.stringify(state),
-    });
-    const clients = e.app.subscriptionsBroker().clients();
-    for (const clientId in clients) {
-      const client = clients[clientId];
-      if (client.hasSubscription(topic)) client.send(message);
-    }
+  function broadcastState(record, action) {
+    return roomStateLib.broadcastRoomState(e.app, record, action);
   }
 
   if (action === "setVideo") {
@@ -390,7 +377,7 @@ routerAdd("POST", "/api/watchparty/rooms/{roomId}/command", (e) => {
     // Heartbeat is liveness/telemetry only. It must not clear waiting, resume playback,
     // override manual pause, or override newer authoritative playback transitions.
     if (room.getBool("waiting") || !room.getBool("playing")) {
-      return e.json(200, stateForRoom(room));
+      return e.json(200, stateForRoom(room, action));
     }
     room.set("position", body.position);
     room.set("playing", true);
@@ -402,8 +389,7 @@ routerAdd("POST", "/api/watchparty/rooms/{roomId}/command", (e) => {
   room.set("last_activity_at", now);
   e.app.save(room);
 
-  const state = stateForRoom(room);
-  broadcastState(state);
+  const state = broadcastState(room, action);
   return e.json(200, state);
 });
 

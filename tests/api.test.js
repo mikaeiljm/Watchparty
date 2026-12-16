@@ -920,6 +920,76 @@ test("heartbeat does not clear waiting state", async () => {
   }
 });
 
+test("stale playback cron produces waiting state with fresh timestamp and full payload", async () => {
+  let room;
+  let realtime;
+  try {
+    room = await createRoom("stale-cron-test");
+    await setVideo(room.roomId, room.hostToken);
+
+    const play = await sendCommand(room.roomId, room.hostToken, "play", { position: 33 });
+    assert.equal(play.status, 200, play.text);
+    assert.equal(play.json.playing, true);
+    assert.equal(play.json.waiting, false);
+
+    const staleTimestamp = Date.now() - 120000;
+    const patched = await request("/api/watchparty/test/room", {
+      method: "POST",
+      body: {
+        roomId: room.roomId,
+        originalVideoUrl: DIRECT_VIDEO_URL,
+        playing: true,
+        waiting: false,
+        position: 33,
+        stateTimestamp: staleTimestamp,
+      },
+    });
+    assert.equal(patched.status, 200, patched.text);
+
+    realtime = await openRealtime();
+    const connected = await realtime.waitFor((message) => message.event === "PB_CONNECT");
+    const connection = JSON.parse(connected.data);
+    assert.equal(typeof connection.clientId, "string");
+    const topic = `watchparty-room-${room.roomId}`;
+    const subscription = await request("/api/realtime", {
+      method: "POST",
+      body: { clientId: connection.clientId, subscriptions: [topic] },
+    });
+    assert.ok(subscription.status >= 200 && subscription.status < 300, subscription.text);
+
+    const before = Date.now();
+    const triggered = await request("/api/watchparty/test/stale-playback", { method: "POST" });
+    assert.equal(triggered.status, 200, triggered.text);
+
+    const broadcast = await realtime.waitFor((message) => {
+      if (message.event !== `watchparty-room-${room.roomId}`) return false;
+      return JSON.parse(message.data).action === "stale-timeout";
+    });
+    const payload = JSON.parse(broadcast.data);
+    assert.equal(payload.roomId, room.roomId);
+    assert.equal(payload.originalVideoUrl, DIRECT_VIDEO_URL);
+    assert.equal(payload.playing, false);
+    assert.equal(payload.waiting, true);
+    assert.deepEqual(payload.waitingFor, { kind: "host" });
+    assert.equal(payload.position, 33);
+    assert.equal(payload.action, "stale-timeout");
+    assert.ok(payload.stateTimestamp >= before);
+    assert.ok(payload.stateTimestamp > staleTimestamp);
+    assert.ok(payload.serverNow >= payload.stateTimestamp);
+
+    const state = await getRoom(room.roomId);
+    assert.equal(state.status, 200, state.text);
+    assert.equal(state.json.playing, false);
+    assert.equal(state.json.waiting, true);
+    assert.deepEqual(state.json.waitingFor, { kind: "host" });
+    assert.equal(state.json.position, 33);
+    assert.ok(state.json.stateTimestamp >= before);
+  } finally {
+    if (realtime) await realtime.close();
+    await cleanupRoom(room);
+  }
+});
+
 test("heartbeat does not override manual pause", async () => {
   let room;
   try {

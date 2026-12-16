@@ -14,6 +14,17 @@ routerAdd("POST", "/api/watchparty/test/cleanup", (e) => {
   return e.json(500, { error: "watchparty-cleanup job not found." });
 });
 
+routerAdd("POST", "/api/watchparty/test/stale-playback", (e) => {
+  const jobs = $app.cron().jobs();
+  for (const job of jobs) {
+    if (job.id() === "watchparty-stale-playback") {
+      job.run();
+      return e.json(200, { ok: true });
+    }
+  }
+  return e.json(500, { error: "watchparty-stale-playback job not found." });
+});
+
 routerAdd("POST", "/api/watchparty/test/room", (e) => {
   const body = e.requestInfo().body || {};
   let room;
@@ -28,6 +39,21 @@ routerAdd("POST", "/api/watchparty/test/room", (e) => {
   }
   if (typeof body.lastActivityAt === "number" && isFinite(body.lastActivityAt)) {
     room.set("last_activity_at", body.lastActivityAt);
+  }
+  if (typeof body.stateTimestamp === "number" && isFinite(body.stateTimestamp)) {
+    room.set("stateTimestamp", body.stateTimestamp);
+  }
+  if (typeof body.position === "number" && isFinite(body.position)) {
+    room.set("position", body.position);
+  }
+  if (typeof body.playing === "boolean") {
+    room.set("playing", body.playing);
+  }
+  if (typeof body.waiting === "boolean") {
+    room.set("waiting", body.waiting);
+  }
+  if (typeof body.originalVideoUrl === "string") {
+    room.set("originalVideoUrl", body.originalVideoUrl);
   }
   $app.save(room);
   return e.json(200, { ok: true });

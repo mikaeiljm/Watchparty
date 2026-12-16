@@ -32,6 +32,7 @@
 - `?room=<roomId>` links show a dedicated invite card instead of the lobby. Keep the explicit **Join room** click (no auto-join), and restore the lobby when the guest joins, leaves, is deleted, selects **Back to room list**, or opens an invalid link.
 - If PocketBase runs behind a reverse proxy, configure its Trusted proxy headers so `e.realIP()` sees the forwarded client IP. Only trust those headers when PocketBase is not directly reachable; otherwise `realIP()` can be spoofed.
 - `pb_hooks/cleanup.pb.js` owns both cron jobs: `watchparty-cleanup` every 10 minutes deletes presence older than 5 minutes, rooms created over 12 hours ago, and rooms with `last_activity_at` over 1 hour old (plus their presence), broadcasting `deleted` before removal; per-minute `watchparty-stale-playback` flips `playing` to false when `stateTimestamp` is over 60 seconds old and broadcasts the state. Cron handlers are isolated too; keep the work inside the callback and use `$app` there.
+- Sync state payload contract is documented in `docs/sync-contract.md`. `pb_hooks/lib/room-state.js` is the single source of truth for room state payload building/broadcast (`require(\`${__hooks}/lib/room-state.js\`)` inside handlers); command route, GET room, and stale-playback cron must use it.
 
 - Every UI change must work on desktop and phones (responsive layout, touch targets, and no horizontal overflow).
 - Never rewrite fullscreen CSS or JS during UI work; treat `pb_public/js/fullscreen.js` and fullscreen-related styles as regression-sensitive and only make minimal, verified fixes.
