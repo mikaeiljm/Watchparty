@@ -22,6 +22,7 @@ import { state } from './state.js';
 import { requestJson, fetchRoomState } from './api.js';
 import { showStatus, showRoomStatus, updatePlayerPermissions } from './ui.js';
 import { clearPlayer, loadVideoUrl, waitForVideoMetadata } from './player.js';
+import { identity } from './identity.js';
 import {
   applyRoomState,
   beginHostHeartbeats,
