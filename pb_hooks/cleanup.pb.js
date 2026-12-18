@@ -27,6 +27,43 @@ cronAdd("watchparty-cleanup", "* * * * *", () => {
       systemChat.emitSystemEvent($app, roomId, "left", guestId, displayName, now);
     }
     $app.delete(presence);
+
+    // If a selected/stalled guest leaves via stale presence, release them.
+    if (guestId && roomId) {
+      try {
+        const wfg = require(`${__hooks}/lib/wait-for-guests.js`);
+        const ws = wfg.getRoomWaitState($app, roomId);
+        if (ws && ws.stalled && ws.stalled[guestId]) {
+          const room = $app.findRecordById("watch_rooms", roomId);
+          wfg.removeStalledGuest($app, roomId, guestId);
+          if (room.getBool("waiting") && String(room.get("waitingForKind") || "") === "guest" && !wfg.hasAnyStalled($app, roomId)) {
+            const roomStateLib = require(`${__hooks}/lib/room-state.js`);
+            const shouldResume = wfg.wasPlayingBeforeGuestWait($app, roomId);
+            wfg.clearStalledSet($app, roomId);
+            room.set("waiting", false);
+            room.set("waitingForKind", "");
+            room.set("waitingForGuestId", "");
+            room.set("waitingForDisplayName", "");
+            room.set("playing", shouldResume ? true : false);
+            room.set("stateTimestamp", now);
+            room.set("last_activity_at", now);
+            $app.save(room);
+            roomStateLib.broadcastRoomState($app, room, shouldResume ? "play" : "pause");
+          } else if (room.getBool("waiting") && String(room.get("waitingForKind") || "") === "guest" && wfg.hasAnyStalled($app, roomId)) {
+            const roomStateLib = require(`${__hooks}/lib/room-state.js`);
+            const waitingFor = wfg.waitingForGuestPayload($app, roomId);
+            room.set("waitingForGuestId", String(waitingFor.guestId || ""));
+            room.set("waitingForDisplayName", String(waitingFor.displayName || "Guest"));
+            room.set("stateTimestamp", now);
+            room.set("last_activity_at", now);
+            $app.save(room);
+            roomStateLib.broadcastRoomState($app, room, "wait");
+          }
+        }
+      } catch (_error) {
+        // Best effort: stale presence was still removed.
+      }
+    }
   }
 
   const staleRooms = $app.findRecordsByFilter(

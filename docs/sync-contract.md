@@ -92,12 +92,25 @@ Constraints:
 
 - `GET /api/watchparty/rooms/{roomId}/people` returns the current non-stale room participants.
 - A participant is included only when their presence `lastSeenAt` is within the last 30 seconds (same freshness window as room online counts).
-- Response shape: `{ roomId, hostGuestId, people: [{ guestId, displayName }] }`.
+- Response shape: `{ roomId, hostGuestId, waitForGuestIds, people: [{ guestId, displayName, waitForGuest, stallCount10m, stalled }] }`.
 - `hostGuestId` is the room creator's guest identity id when known (set at room creation when a guest token was provided); clients use it to show the "Host" label.
-- Only `guestId` and `displayName` are returned per person. **Never** return tokens, participantIds, owner/client IP hashes, or host tokens.
+- `waitForGuestIds` is the per-room host-selected guestId list (persisted in `watch_rooms` as JSON text). Only guestIds are stored.
+- Per person: `waitForGuest` is whether the host selected that guest; `stallCount10m` is the number of accepted stall reports in the last 10 minutes (server app-store counter, bounded, reset on restart); `stalled` is true while that guest is in the current guest-wait stalled set.
+- Only safe people fields are returned. **Never** return tokens, participantIds, owner/client IP hashes, or host tokens.
 - Display names are resolved on the server from `watch_guests`; participants without a guest identity are shown as `"Guest"`.
 - The client fetches the list on room join and on realtime reconnect, and updates it from existing realtime `joined`/`left` (and `name-changed`) system events. No periodic polling.
 - The list follows the same join/leave detection as presence/chat: explicit leave is immediate; closed-tab/lost-connection removal is announced/removed by cleanup after ~1-2 minutes.
+
+## Wait-for-this-guest (current, part 2)
+
+- No global "wait for guests" option. The host can toggle **Wait for this guest** per guest in the People panel (never for the host). Selections are stored per room by `guestId` in `watch_rooms.waitForGuestIds` (JSON text). Reconnecting with the same guestId keeps selection.
+- `POST /api/watchparty/rooms/{roomId}/wait-for-guest` (host token required): body `{ hostToken, guestId, enabled }`. Validates host token and guestId, rate-limited (30/min/room). Switching off a guest that the room is currently waiting for releases that guest immediately and resumes by the usual rule (resume only if room was playing before the stall).
+- `POST /api/watchparty/rooms/{roomId}/stall` (guest token required): body `{ guestToken, status: "stalled" | "ready" }`. Server accepts only a valid guest token with an active presence in that room; display name resolved server-side. Rate-limited to 1 report/second/guest/room.
+- A `stalled` report from a **not selected** guest never pauses the room; it is only counted (`stallCount10m`, last 10 minutes, app-store, bounded, reset on restart).
+- A `stalled` report from a **selected** guest (while room is playing and not in host wait) adds guest to the stalled set and pauses room at host position with `waiting=true`, `waitingFor={kind:"guest", guestId, displayName}` (several: `"Waiting for <name> and N others"`). Guests who are not stalled pause in place and must not seek backward.
+- A `ready` report (or end) removes guest from stalled set. When stalled set becomes empty, room resumes only if it was playing before the stall; manual host pause stays paused.
+- Guest leave/stale presence removes guest from stalled set; if empty, resume by usual rule.
+- Existing host waiting keeps priority over guest waiting. Host play/pause/seek/setVideo clears guest-wait stalled set. No timeouts; no automatic rules.
 
 ## Planned extension points (not implemented)
 

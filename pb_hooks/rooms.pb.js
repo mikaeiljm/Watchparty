@@ -167,12 +167,240 @@ routerAdd("GET", "/api/watchparty/rooms/{roomId}/people", (e) => {
   }
 
   const roomPeople = require(`${__hooks}/lib/room-people.js`);
-  const people = roomPeople.listRoomPeople(e.app, roomId, Date.now());
+  const people = roomPeople.listRoomPeople(e.app, roomId, Date.now(), room);
   return e.json(200, {
     roomId: room.id,
     hostGuestId: String(room.get("hostGuestId") || ""),
+    waitForGuestIds: (() => {
+      try { const wfg = require(`${__hooks}/lib/wait-for-guests.js`); return wfg.parseWaitGuestIds(room.get("waitForGuestIds")); } catch (_e) { return []; }
+    })(),
     people: people,
   });
+});
+
+routerAdd("POST", "/api/watchparty/rooms/{roomId}/wait-for-guest", (e) => {
+  const roomId = e.request.pathValue("roomId");
+  let room;
+  try {
+    room = e.app.findRecordById("watch_rooms", roomId);
+  } catch (_error) {
+    return e.json(404, { error: "Room not found." });
+  }
+
+  const body = e.requestInfo().body || {};
+  const hostToken = String(body.hostToken || "");
+  if (!hostToken || !$security.equal(room.get("hostTokenHash"), $security.sha256(hostToken))) {
+    return e.json(403, { error: "Only this room's host can change wait settings." });
+  }
+
+  const guestId = String(body.guestId || "");
+  if (!/^[a-z0-9]{15}$/i.test(guestId)) {
+    return e.json(400, { error: "A valid guest ID is required." });
+  }
+  if (typeof body.enabled !== "boolean") {
+    return e.json(400, { error: "enabled must be a boolean." });
+  }
+
+  // Rate limit host setting changes: 30/min/room.
+  const rlKey = "watchparty-wfgcfg:" + roomId;
+  const now = Date.now();
+  let entry = null;
+  try { entry = e.app.store().get(rlKey); } catch (_error) { entry = null; }
+  if (!entry || typeof entry.windowStart !== "number" || now - entry.windowStart >= 60000) {
+    entry = { windowStart: now, count: 0 };
+  }
+  if (entry.count >= 30) {
+    e.app.store().set(rlKey, entry);
+    return e.json(429, { error: "Too many wait-setting changes. Please wait a moment." });
+  }
+  entry.count += 1;
+  e.app.store().set(rlKey, entry);
+
+  // Validate guest exists.
+  try {
+    e.app.findRecordById("watch_guests", guestId);
+  } catch (_error) {
+    return e.json(404, { error: "Guest not found." });
+  }
+
+  const wfg = require(`${__hooks}/lib/wait-for-guests.js`);
+  const ids = wfg.parseWaitGuestIds(room.get("waitForGuestIds"));
+  const has = ids.indexOf(guestId) !== -1;
+  let next = ids;
+  if (body.enabled && !has) next = ids.concat([guestId]);
+  if (!body.enabled && has) next = ids.filter((id) => id !== guestId);
+  const saved = wfg.saveWaitGuestIds(room, next);
+  e.app.save(room);
+
+  // If host switched off a guest currently being waited for, release it.
+  let released = false;
+  if (!body.enabled) {
+    const stalled = wfg.getRoomWaitState(e.app, roomId).stalled || {};
+    if (stalled[guestId]) {
+      wfg.removeStalledGuest(e.app, roomId, guestId);
+      released = true;
+    }
+  }
+
+  // If the room is currently in guest-wait and the stalled set is now empty, resume by usual rule.
+  if (released && room.getBool("waiting") && String(room.get("waitingForKind") || "") === "guest" && !wfg.hasAnyStalled(e.app, roomId)) {
+    const shouldResume = wfg.wasPlayingBeforeGuestWait(e.app, roomId);
+    wfg.clearStalledSet(e.app, roomId);
+    room.set("waiting", false);
+    room.set("waitingForKind", "");
+    room.set("waitingForGuestId", "");
+    room.set("waitingForDisplayName", "");
+    if (shouldResume) {
+      // Resume only if it was playing before the stall.
+      room.set("playing", true);
+    } else {
+      room.set("playing", false);
+    }
+    room.set("stateTimestamp", Date.now());
+    room.set("last_activity_at", Date.now());
+    e.app.save(room);
+    const roomStateLib = require(`${__hooks}/lib/room-state.js`);
+    roomStateLib.broadcastRoomState(e.app, room, shouldResume ? "play" : "pause");
+  }
+
+  return e.json(200, { ok: true, waitForGuestIds: saved });
+});
+
+routerAdd("POST", "/api/watchparty/rooms/{roomId}/stall", (e) => {
+  const roomId = e.request.pathValue("roomId");
+  let room;
+  try {
+    room = e.app.findRecordById("watch_rooms", roomId);
+  } catch (_error) {
+    return e.json(404, { error: "Room not found." });
+  }
+
+  const body = e.requestInfo().body || {};
+  const status = String(body.status || "");
+  if (status !== "stalled" && status !== "ready") {
+    return e.json(400, { error: "status must be 'stalled' or 'ready'." });
+  }
+
+  const systemChat = require(`${__hooks}/lib/system-chat.js`);
+  const guest = systemChat.resolveGuestByToken(e.app, body.guestToken);
+  if (!guest) {
+    return e.json(403, { error: "A valid guest token is required." });
+  }
+  const guestId = guest.id;
+
+  // Accept reports only from a valid token with a presence in that room.
+  try {
+    e.app.findFirstRecordByFilter(
+      "watch_room_presence",
+      "roomId = {:roomId} && guestId = {:guestId}",
+      { roomId: roomId, guestId: guestId },
+    );
+  } catch (_error) {
+    return e.json(403, { error: "Only active room participants can report playback status." });
+  }
+
+  const now = Date.now();
+  const wfg = require(`${__hooks}/lib/wait-for-guests.js`);
+
+  // Rate limit reports: 1 per second per guest per room.
+  if (!wfg.canAcceptStallReport(e.app, roomId, guestId, now)) {
+    return e.json(429, { error: "Too many stall reports. Please wait a moment." });
+  }
+
+  const selected = wfg.isSelected(room, guestId);
+  const displayName = systemChat.guestDisplayName(e.app, guestId);
+
+  if (status === "stalled") {
+    // Count every accepted stall report (selected or not) for the last 10 minutes.
+    const count = wfg.recordStallCount(e.app, roomId, guestId, now);
+
+    // A report from a guest that is NOT selected never pauses the room.
+    if (!selected) {
+      return e.json(200, { ok: true, selected: false, waiting: room.getBool("waiting"), stallCount: count });
+    }
+
+    // Existing host waiting keeps priority over guest waiting.
+    if (room.getBool("waiting") && String(room.get("waitingForKind") || "") === "host") {
+      return e.json(200, { ok: true, selected: true, ignored: true, waiting: true, stallCount: count });
+    }
+
+    const guestWaitActive = room.getBool("waiting") && String(room.get("waitingForKind") || "") === "guest";
+
+    // Only trigger guest-wait while room is playing, or add to an already-active guest wait.
+    if (!room.getBool("playing") && !guestWaitActive) {
+      return e.json(200, { ok: true, selected: true, ignored: true, waiting: room.getBool("waiting"), stallCount: count });
+    }
+
+    const wasPlayingBefore = room.getBool("playing") && !room.getBool("waiting");
+    wfg.addStalledGuest(e.app, roomId, guestId, displayName, wasPlayingBefore);
+    const waitingFor = wfg.waitingForGuestPayload(e.app, roomId);
+
+    // Pause at host position (authoritative room position). Keep position unchanged.
+    room.set("playing", false);
+    room.set("waiting", true);
+    room.set("waitingForKind", "guest");
+    room.set("waitingForGuestId", String(waitingFor.guestId || ""));
+    room.set("waitingForDisplayName", String(waitingFor.displayName || "Guest"));
+    room.set("stateTimestamp", now);
+    room.set("last_activity_at", now);
+    e.app.save(room);
+
+    const roomStateLib = require(`${__hooks}/lib/room-state.js`);
+    roomStateLib.broadcastRoomState(e.app, room, "wait");
+    return e.json(200, { ok: true, selected: true, waiting: true, stallCount: count });
+  }
+
+  // ready
+  if (!selected) {
+    // Not selected: nothing to do to room state.
+    return e.json(200, { ok: true, selected: false, waiting: room.getBool("waiting") });
+  }
+
+  // If room is in host wait, do not touch it.
+  if (room.getBool("waiting") && String(room.get("waitingForKind") || "") === "host") {
+    wfg.removeStalledGuest(e.app, roomId, guestId);
+    return e.json(200, { ok: true, selected: true, waiting: true, hostPriority: true });
+  }
+
+  const before = wfg.getRoomWaitState(e.app, roomId).stalled || {};
+  if (!before[guestId]) {
+    return e.json(200, { ok: true, selected: true, waiting: room.getBool("waiting"), noop: true });
+  }
+
+  wfg.removeStalledGuest(e.app, roomId, guestId);
+  if (!wfg.hasAnyStalled(e.app, roomId) && room.getBool("waiting") && String(room.get("waitingForKind") || "") === "guest") {
+    const shouldResume = wfg.wasPlayingBeforeGuestWait(e.app, roomId);
+    wfg.clearStalledSet(e.app, roomId);
+    room.set("waiting", false);
+    room.set("waitingForKind", "");
+    room.set("waitingForGuestId", "");
+    room.set("waitingForDisplayName", "");
+    if (shouldResume) {
+      room.set("playing", true);
+    } else {
+      room.set("playing", false);
+    }
+    room.set("stateTimestamp", now);
+    room.set("last_activity_at", now);
+    e.app.save(room);
+    const roomStateLib = require(`${__hooks}/lib/room-state.js`);
+    roomStateLib.broadcastRoomState(e.app, room, shouldResume ? "play" : "pause");
+    return e.json(200, { ok: true, selected: true, waiting: false, resumed: shouldResume });
+  }
+
+  // Still waiting for others: update waitingFor display.
+  if (room.getBool("waiting") && String(room.get("waitingForKind") || "") === "guest" && wfg.hasAnyStalled(e.app, roomId)) {
+    const waitingFor = wfg.waitingForGuestPayload(e.app, roomId);
+    room.set("waitingForGuestId", String(waitingFor.guestId || ""));
+    room.set("waitingForDisplayName", String(waitingFor.displayName || "Guest"));
+    room.set("stateTimestamp", now);
+    room.set("last_activity_at", now);
+    e.app.save(room);
+    const roomStateLib = require(`${__hooks}/lib/room-state.js`);
+    roomStateLib.broadcastRoomState(e.app, room, "wait");
+  }
+
+  return e.json(200, { ok: true, selected: true, waiting: room.getBool("waiting") });
 });
 
 routerAdd("POST", "/api/watchparty/rooms/{roomId}/presence", (e) => {
@@ -272,6 +500,45 @@ routerAdd("POST", "/api/watchparty/rooms/{roomId}/leave", (e) => {
     }
   } catch (_error) {
     // Leaving is idempotent; an absent or already-removed presence needs no action.
+  }
+
+  // If a selected/stalled guest leaves explicitly, remove from stalled set and resume if empty.
+  if (leftGuestId) {
+    try {
+      const wfg = require(`${__hooks}/lib/wait-for-guests.js`);
+      const ws = wfg.getRoomWaitState(e.app, roomId);
+      if (ws && ws.stalled && ws.stalled[leftGuestId]) {
+        const room = e.app.findRecordById("watch_rooms", roomId);
+        wfg.removeStalledGuest(e.app, roomId, leftGuestId);
+        if (room.getBool("waiting") && String(room.get("waitingForKind") || "") === "guest" && !wfg.hasAnyStalled(e.app, roomId)) {
+          const roomStateLib = require(`${__hooks}/lib/room-state.js`);
+          const shouldResume = wfg.wasPlayingBeforeGuestWait(e.app, roomId);
+          wfg.clearStalledSet(e.app, roomId);
+          room.set("waiting", false);
+          room.set("waitingForKind", "");
+          room.set("waitingForGuestId", "");
+          room.set("waitingForDisplayName", "");
+          room.set("playing", shouldResume ? true : false);
+          const now = Date.now();
+          room.set("stateTimestamp", now);
+          room.set("last_activity_at", now);
+          e.app.save(room);
+          roomStateLib.broadcastRoomState(e.app, room, shouldResume ? "play" : "pause");
+        } else if (room.getBool("waiting") && String(room.get("waitingForKind") || "") === "guest" && wfg.hasAnyStalled(e.app, roomId)) {
+          const roomStateLib = require(`${__hooks}/lib/room-state.js`);
+          const waitingFor = wfg.waitingForGuestPayload(e.app, roomId);
+          room.set("waitingForGuestId", String(waitingFor.guestId || ""));
+          room.set("waitingForDisplayName", String(waitingFor.displayName || "Guest"));
+          const now = Date.now();
+          room.set("stateTimestamp", now);
+          room.set("last_activity_at", now);
+          e.app.save(room);
+          roomStateLib.broadcastRoomState(e.app, room, "wait");
+        }
+      }
+    } catch (_error) {
+      // Leave already succeeded; stalled state will be reconciled by later events.
+    }
   }
 
   return e.json(200, { ok: true });
@@ -380,6 +647,24 @@ routerAdd("POST", "/api/watchparty/rooms/{roomId}/command", (e) => {
     return roomStateLib.broadcastRoomState(e.app, record, action);
   }
 
+  function clearGuestWaitState() {
+    const wfg = require(`${__hooks}/lib/wait-for-guests.js`);
+    wfg.clearStalledSet(e.app, roomId);
+  }
+
+  function setWaitingFields(waiting, kind, guestId, displayName) {
+    room.set("waiting", !!waiting);
+    if (!waiting) {
+      room.set("waitingForKind", "");
+      room.set("waitingForGuestId", "");
+      room.set("waitingForDisplayName", "");
+      return;
+    }
+    room.set("waitingForKind", String(kind || "host"));
+    room.set("waitingForGuestId", String(guestId || ""));
+    room.set("waitingForDisplayName", String(displayName || ""));
+  }
+
   if (action === "setVideo") {
     const originalVideoUrl = String(body.originalVideoUrl || "");
     const isAparatVideo = provider.isAparatPage(originalVideoUrl);
@@ -393,7 +678,8 @@ routerAdd("POST", "/api/watchparty/rooms/{roomId}/command", (e) => {
     room.set("originalVideoUrl", originalVideoUrl);
     room.set("position", body.position);
     room.set("playing", body.playing);
-    room.set("waiting", false);
+    setWaitingFields(false);
+    clearGuestWaitState();
   } else if (action === "wait") {
     if (!room.get("originalVideoUrl")) {
       return e.json(400, { error: "The host must set a video before controlling playback." });
@@ -401,10 +687,20 @@ routerAdd("POST", "/api/watchparty/rooms/{roomId}/command", (e) => {
     if (!validPosition(body.position)) {
       return e.json(400, { error: "A valid playback position is required." });
     }
+    // Existing host waiting keeps priority over guest waiting.
+    const waitingFor = body.waitingFor && typeof body.waitingFor === "object" ? body.waitingFor : null;
+    const kind = waitingFor && waitingFor.kind === "guest" ? "guest" : "host";
     room.set("position", body.position);
     room.set("playing", false);
-    room.set("waiting", true);
-    // waitingFor is accepted for forward compatibility; host-wait is the only supported mode now.
+    if (kind === "host") {
+      // Host wait takes over; clear guest stalled set.
+      clearGuestWaitState();
+      setWaitingFields(true, "host", "", "");
+    } else {
+      // Guest wait is managed by the server-side stall/ready endpoints.
+      // Ignore host-emitted guest waits to keep server authoritative.
+      return e.json(200, stateForRoom(room, action));
+    }
   } else if (action === "play" || action === "pause" || action === "seek") {
     if (!room.get("originalVideoUrl")) {
       return e.json(400, { error: "The host must set a video before controlling playback." });
@@ -415,7 +711,9 @@ routerAdd("POST", "/api/watchparty/rooms/{roomId}/command", (e) => {
     room.set("position", body.position);
     if (action === "play") room.set("playing", true);
     if (action === "pause") room.set("playing", false);
-    room.set("waiting", false);
+    // Any explicit host play/pause/seek clears waiting (host or guest) and stalled set.
+    setWaitingFields(false);
+    clearGuestWaitState();
   } else if (action === "heartbeat") {
     if (!room.get("originalVideoUrl")) {
       return e.json(400, { error: "The host must set a video before sending heartbeats." });

@@ -3,6 +3,7 @@ import { video } from './dom.js';
 import { fetchRoomState, requestJson } from './api.js';
 import { loadVideoUrl, waitForVideoMetadata } from './player.js';
 import { showRoomStatus } from './ui.js';
+import { noteRoomPlaybackState } from './stall-report.js';
 
 let hostConnectivityController = null;
 
@@ -193,8 +194,14 @@ export function applyRoomPlayback(state) {
     showRoomStatus(waitingMessage);
     // Seek only if very far from host waiting position.
     const expectedWaiting = Number(state.position) || 0;
-    const diffWaiting = Number.isFinite(video.currentTime) ? Math.abs(video.currentTime - expectedWaiting) : 0;
+    const current = Number(video.currentTime);
+    const diffWaiting = Number.isFinite(current) ? Math.abs(current - expectedWaiting) : 0;
     if (diffWaiting > 5) {
+      // Guest-wait: guests who are not stalled just pause in place and never seek backward.
+      // Stalled guest is catching up; do not yank anyone around during guest-wait.
+      if (waitingFor.kind === 'guest' && !sharedState.isRoomHost) {
+        return;
+      }
       sharedState.ignoredSeekEvents += 1;
       const target = Number.isFinite(video.duration) ? Math.min(expectedWaiting, video.duration) : expectedWaiting;
       video.currentTime = target;
@@ -249,8 +256,11 @@ export async function applyRoomState(state, requestStarted, receivedAt) {
   if (sharedState.pendingRoomVideoLoadId && sharedState.pendingRoomVideoLoadId !== sharedState.videoLoadSequence) {
     clearPendingRoomVideoLoad();
   }
+  const prevWaitingKind = sharedState.latestRoomState?.waitingFor?.kind || '';
+  const prevWaiting = sharedState.latestRoomState?.waiting === true;
   sharedState.latestRoomTimestamp = state.stateTimestamp;
   sharedState.latestRoomState = state;
+  noteRoomPlaybackState(state);
   observeServerClock(state, requestStarted, receivedAt);
   if (state.waiting || !state.playing) {
     sharedState.hostPlaybackFrozen = false;
@@ -258,6 +268,12 @@ export async function applyRoomState(state, requestStarted, receivedAt) {
     clearStaleHostStateGuard();
   } else {
     armStaleHostStateGuard(state);
+  }
+  // Refresh people panel when guest-wait state changes (buffering markers / counts).
+  const nextWaitingKind = state?.waitingFor?.kind || '';
+  const nextWaiting = state?.waiting === true;
+  if (prevWaiting !== nextWaiting || prevWaitingKind !== nextWaitingKind || (nextWaiting && nextWaitingKind === 'guest')) {
+    import('./people.js').then(({ refreshPeople }) => refreshPeople(sharedState.roomId)).catch(() => {});
   }
 
   if (sharedState.pendingRoomVideoLoadId === sharedState.videoLoadSequence && state.originalVideoUrl === sharedState.pendingRoomVideoUrl) {

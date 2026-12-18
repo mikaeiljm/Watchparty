@@ -138,11 +138,31 @@ The resolver currently supports Aparat page links only.
   shows who is currently in the room.
 - Each entry shows the server-resolved display name, a **Host** label for the
   room host, and a **You** marker for your own identity.
+- The host can toggle **Wait for this guest** per guest (off by default, never
+  for the host). Everyone can see which guests are waited for and which are
+  currently buffering. Each guest also shows how many stalls they reported in
+  the last 10 minutes (server-side, reset on restart).
 - The list is fetched on join/reconnect and updated from existing realtime
   join/leave (and name-change) system events. No periodic polling.
 - It uses the same presence freshness as room counts (30 seconds) and the same
   leave detection (explicit leave is immediate; closed tab/lost connection is
   removed after about 1-2 minutes).
+
+## Wait for this guest
+
+- There is no global "wait for guests" option. The host chooses specific guests.
+- Selections are stored per room by guest identity, so a selected guest who
+  reconnects with the same guest identity stays selected.
+- When a selected guest's player stalls for more than 2 seconds while the room is
+  playing (not during first load after joining), the room pauses at the host
+  position and shows who is being waited for. Non-selected guest stalls never
+  pause the room (they are only counted).
+- When the stalled guest has at least 5 seconds buffered (or reaches the end),
+  they report ready. When no waited guest is stalled, the room resumes only if it
+  was playing before the stall. A manual host pause stays paused.
+- Switching a waited guest off releases them immediately. Leaving/disconnecting
+  guests are released by the usual leave/stale-presence rules. Host waiting keeps
+  priority over guest waiting.
 
 ## Room chat
 

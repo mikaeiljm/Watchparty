@@ -32,19 +32,45 @@ function normalizePeople(items) {
     normalized.push({
       guestId,
       displayName: typeof item?.displayName === 'string' && item.displayName.trim() ? item.displayName : 'Guest',
+      waitForGuest: item?.waitForGuest === true,
+      stallCount10m: Number.isFinite(Number(item?.stallCount10m)) ? Math.max(0, Number(item.stallCount10m)) : 0,
+      stalled: item?.stalled === true,
     });
   }
   return normalized;
+}
+
+async function toggleWaitForGuest(person, enabled) {
+  if (!state.isRoomHost || !state.roomHostToken || !state.roomId || !person.guestId) return;
+  try {
+    await requestJson(`/api/watchparty/rooms/${encodeURIComponent(state.roomId)}/wait-for-guest`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ hostToken: state.roomHostToken, guestId: person.guestId, enabled }),
+    });
+    person.waitForGuest = enabled;
+    // If turned off, stalled marker may clear on next state refresh; refresh people for accuracy.
+    await refreshPeople(state.roomId);
+  } catch (_error) {
+    // Re-render to restore toggle state.
+    renderPeople();
+  }
 }
 
 function buildPersonItem(person) {
   const li = document.createElement('li');
   li.className = 'people-item';
 
+  const left = document.createElement('div');
+  left.className = 'people-left';
+
   const name = document.createElement('span');
   name.className = 'people-name';
   name.textContent = person.displayName;
-  li.append(name);
+  left.append(name);
+
+  const meta = document.createElement('div');
+  meta.className = 'people-meta';
 
   const badges = document.createElement('span');
   badges.className = 'people-badges';
@@ -63,7 +89,49 @@ function buildPersonItem(person) {
     badges.append(you);
   }
 
-  if (badges.childNodes.length) li.append(badges);
+  if (person.stalled) {
+    const buffering = document.createElement('span');
+    buffering.className = 'people-badge people-badge-buffering';
+    buffering.textContent = 'Buffering';
+    badges.append(buffering);
+  }
+
+  if (person.waitForGuest) {
+    const waiting = document.createElement('span');
+    waiting.className = 'people-badge people-badge-waiting';
+    waiting.textContent = 'Wait on';
+    badges.append(waiting);
+  }
+
+  if (badges.childNodes.length) meta.append(badges);
+
+  const stallCount = Number(person.stallCount10m) || 0;
+  const stall = document.createElement('span');
+  stall.className = 'people-stalls';
+  stall.textContent = `${stallCount} stall${stallCount === 1 ? '' : 's'} (10 min)`;
+  meta.append(stall);
+
+  left.append(meta);
+  li.append(left);
+
+  const isHostPerson = person.guestId && state.roomHostGuestId && person.guestId === state.roomHostGuestId;
+  if (state.isRoomHost && person.guestId && !isHostPerson) {
+    const label = document.createElement('label');
+    label.className = 'people-wait-toggle';
+    const input = document.createElement('input');
+    input.type = 'checkbox';
+    input.checked = person.waitForGuest === true;
+    input.setAttribute('aria-label', `Wait for ${person.displayName}`);
+    input.addEventListener('change', () => {
+      void toggleWaitForGuest(person, input.checked);
+    });
+    const text = document.createElement('span');
+    text.className = 'people-wait-toggle-text';
+    text.textContent = 'Wait for this guest';
+    label.append(input, text);
+    li.append(label);
+  }
+
   return li;
 }
 

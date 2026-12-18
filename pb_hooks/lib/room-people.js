@@ -1,5 +1,17 @@
-function listRoomPeople(app, roomId, now) {
-  const cutoff = (typeof now === "number" ? now : Date.now()) - 30 * 1000;
+function parseWaitGuestIds(raw) {
+  if (typeof raw !== "string" || !raw.trim()) return [];
+  try {
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.map((v) => String(v || "")).filter((v) => /^[a-z0-9]{15}$/i.test(v));
+  } catch (_error) {
+    return [];
+  }
+}
+
+function listRoomPeople(app, roomId, now, room) {
+  const t = typeof now === "number" ? now : Date.now();
+  const cutoff = t - 30 * 1000;
   const records = app.findRecordsByFilter(
     "watch_room_presence",
     "roomId = {:roomId} && lastSeenAt >= {:cutoff}",
@@ -8,6 +20,25 @@ function listRoomPeople(app, roomId, now) {
     0,
     { roomId: roomId, cutoff: cutoff },
   );
+
+  let waitIds = [];
+  let stalled = {};
+  let stallCounts = {};
+  try {
+    if (room) {
+      waitIds = parseWaitGuestIds(room.get("waitForGuestIds"));
+    }
+  } catch (_error) {}
+  try {
+    const waitState = app.store().get("watchparty-wait:" + roomId);
+    if (waitState && typeof waitState === "object" && waitState.stalled && typeof waitState.stalled === "object") {
+      stalled = waitState.stalled;
+    }
+  } catch (_error) {}
+  try {
+    const counts = app.store().get("watchparty-stallcounts:" + roomId);
+    if (counts && typeof counts === "object") stallCounts = counts;
+  } catch (_error) {}
 
   const seen = {};
   const people = [];
@@ -29,9 +60,15 @@ function listRoomPeople(app, roomId, now) {
       }
     }
 
+    const countEntries = Array.isArray(stallCounts[guestId]) ? stallCounts[guestId] : [];
+    const stallCount10m = countEntries.filter((ts) => typeof ts === "number" && ts >= t - 10 * 60 * 1000).length;
+
     people.push({
       guestId: guestId,
       displayName: displayName,
+      waitForGuest: guestId ? waitIds.indexOf(guestId) !== -1 : false,
+      stallCount10m: stallCount10m,
+      stalled: guestId ? !!stalled[guestId] : false,
     });
   }
 

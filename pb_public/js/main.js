@@ -241,6 +241,7 @@ import { refreshRoomList, setJoinHandler } from './lobby.js';
 import { initFullscreen } from './fullscreen.js';
 import { initChat } from './chat.js';
 import { initPeoplePanel, updateOwnDisplayName, refreshPeople } from './people.js';
+import { initStallReporter } from './stall-report.js';
 
 video.addEventListener('loadedmetadata', () => {
   if (!state.preloadedRoomState || state.roomJoined) return;
@@ -355,6 +356,7 @@ leaveRoomButton.addEventListener('click', leaveRoom);
 const fullscreenResizeObserver = initFullscreen();
 initChat();
 initPeoplePanel();
+initStallReporter();
 
 deleteRoomButton.addEventListener('click', deleteRoom);
 function joinPendingRoom() {

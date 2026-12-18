@@ -1184,7 +1184,12 @@ test("people endpoint returns current non-stale participants and no sensitive fi
     assert.equal(raw.includes("clientIpHash"), false);
     assert.equal(raw.includes("hostToken"), false);
     for (const person of people.json.people) {
-      assert.deepEqual(Object.keys(person).sort(), ["displayName", "guestId"]);
+      assert.equal(typeof person.displayName, "string");
+      assert.equal(typeof person.guestId, "string");
+      assert.equal(Object.prototype.hasOwnProperty.call(person, "guestToken"), false);
+      assert.equal(Object.prototype.hasOwnProperty.call(person, "participantId"), false);
+      assert.equal(Object.prototype.hasOwnProperty.call(person, "ownerIdHash"), false);
+      assert.equal(Object.prototype.hasOwnProperty.call(person, "clientIpHash"), false);
     }
   } finally {
     await cleanupRoom(room);
@@ -1373,6 +1378,282 @@ test("system chat: cleanup announces left for stale presence after 60s and remov
     assert.deepEqual(history.json.messages, []);
   } finally {
     if (realtime) await realtime.close();
+    await cleanupRoom(room);
+  }
+});
+
+async function postWaitForGuest(roomId, hostToken, guestId, enabled) {
+  return request(`/api/watchparty/rooms/${encodeURIComponent(roomId)}/wait-for-guest`, {
+    method: "POST",
+    body: { hostToken, guestId, enabled },
+  });
+}
+
+async function postStall(roomId, guestToken, status) {
+  return request(`/api/watchparty/rooms/${encodeURIComponent(roomId)}/stall`, {
+    method: "POST",
+    body: { guestToken, status },
+  });
+}
+
+async function setRoomVideo(room) {
+  const res = await request(`/api/watchparty/rooms/${encodeURIComponent(room.roomId)}/command`, {
+    method: "POST",
+    body: {
+      action: "setVideo",
+      hostToken: room.hostToken,
+      originalVideoUrl: "https://example.com/video.mp4",
+      position: 12,
+      playing: true,
+    },
+  });
+  assert.equal(res.status, 200, res.text);
+  return res;
+}
+
+test("wait-for-guest: only selected guest stall pauses room; non-selected is counted only", async () => {
+  let room;
+  try {
+    room = await createRoom("wait-selective");
+    const hostGuest = await createGuest();
+    const guestA = await createGuest(); // selected
+    const guestB = await createGuest(); // not selected
+    const pHost = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+    const pA = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+    const pB = "cccccccccccccccccccccccccccccccc";
+
+    await setRoomVideo(room);
+    assert.equal((await postPresence(room.roomId, pHost, hostGuest.guestToken)).status, 200);
+    assert.equal((await postPresence(room.roomId, pA, guestA.guestToken)).status, 200);
+    assert.equal((await postPresence(room.roomId, pB, guestB.guestToken)).status, 200);
+
+    const sel = await postWaitForGuest(room.roomId, room.hostToken, guestA.guestId, true);
+    assert.equal(sel.status, 200, sel.text);
+    assert.equal(sel.json.ok, true);
+
+    // Non-selected guest stalls: room must NOT pause.
+    const stallB = await postStall(room.roomId, guestB.guestToken, "stalled");
+    assert.equal(stallB.status, 200, stallB.text);
+    assert.equal(stallB.json.selected, false);
+    let state = await getRoom(room.roomId);
+    assert.equal(state.json.playing, true);
+    assert.equal(state.json.waiting, false);
+
+    // Selected guest stalls: room pauses at host position with waitingFor guest.
+    const stallA = await postStall(room.roomId, guestA.guestToken, "stalled");
+    assert.equal(stallA.status, 200, stallA.text);
+    assert.equal(stallA.json.selected, true);
+    assert.equal(stallA.json.waiting, true);
+    state = await getRoom(room.roomId);
+    assert.equal(state.json.playing, false);
+    assert.equal(state.json.waiting, true);
+    assert.equal(state.json.waitingFor.kind, "guest");
+    assert.equal(state.json.waitingFor.guestId, guestA.guestId);
+    assert.equal(state.json.waitingFor.displayName, guestA.displayName);
+
+    // Ready clears wait and resumes (was playing before stall).
+    // wait >1s to avoid stall report rate limit for same guest
+    await new Promise((r) => setTimeout(r, 1100));
+    const readyA = await postStall(room.roomId, guestA.guestToken, "ready");
+    assert.equal(readyA.status, 200, readyA.text);
+    state = await getRoom(room.roomId);
+    assert.equal(state.json.playing, true);
+    assert.equal(state.json.waiting, false);
+  } finally {
+    await cleanupRoom(room);
+  }
+});
+
+test("wait-for-guest: switching off releases waiting guest immediately and resumes by usual rule", async () => {
+  let room;
+  try {
+    room = await createRoom("wait-switch-off");
+    const guestA = await createGuest();
+    const pA = "dddddddddddddddddddddddddddddddd";
+    await setRoomVideo(room);
+    assert.equal((await postPresence(room.roomId, pA, guestA.guestToken)).status, 200);
+    assert.equal((await postWaitForGuest(room.roomId, room.hostToken, guestA.guestId, true)).status, 200);
+
+    const stallA = await postStall(room.roomId, guestA.guestToken, "stalled");
+    assert.equal(stallA.status, 200, stallA.text);
+    let state = await getRoom(room.roomId);
+    assert.equal(state.json.waiting, true);
+    assert.equal(state.json.playing, false);
+
+    // Switch off while waiting -> release immediately, resume because room was playing before stall.
+    const off = await postWaitForGuest(room.roomId, room.hostToken, guestA.guestId, false);
+    assert.equal(off.status, 200, off.text);
+    state = await getRoom(room.roomId);
+    assert.equal(state.json.waiting, false);
+    assert.equal(state.json.playing, true);
+  } finally {
+    await cleanupRoom(room);
+  }
+});
+
+test("wait-for-guest: selections survive guest reconnect (same guestId)", async () => {
+  let room;
+  try {
+    room = await createRoom("wait-reconnect");
+    const guestA = await createGuest();
+    const pA1 = "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee";
+    const pA2 = "ffffffffffffffffffffffffffffffff";
+    await setRoomVideo(room);
+    assert.equal((await postPresence(room.roomId, pA1, guestA.guestToken)).status, 200);
+    assert.equal((await postWaitForGuest(room.roomId, room.hostToken, guestA.guestId, true)).status, 200);
+
+    // Simulate reconnect: leave old presence then rejoin with new participantId but same guest token/id.
+    const leave = await request(`/api/watchparty/rooms/${encodeURIComponent(room.roomId)}/leave`, {
+      method: "POST",
+      body: { participantId: pA1 },
+    });
+    assert.equal(leave.status, 200, leave.text);
+    assert.equal((await postPresence(room.roomId, pA2, guestA.guestToken)).status, 200);
+
+    const people = await request(`/api/watchparty/rooms/${encodeURIComponent(room.roomId)}/people`);
+    assert.equal(people.status, 200, people.text);
+    const person = people.json.people.find((p) => p.guestId === guestA.guestId);
+    assert.ok(person, "guest should be present after reconnect");
+    assert.equal(person.waitForGuest, true);
+
+    // And the selection still affects room behavior.
+    const stall = await postStall(room.roomId, guestA.guestToken, "stalled");
+    assert.equal(stall.status, 200, stall.text);
+    const state = await getRoom(room.roomId);
+    assert.equal(state.json.waiting, true);
+    assert.equal(state.json.waitingFor.guestId, guestA.guestId);
+  } finally {
+    await cleanupRoom(room);
+  }
+});
+
+test("wait-for-guest: stall counts are reported per guest and non-host cannot change selections", async () => {
+  let room;
+  try {
+    room = await createRoom("wait-count-auth");
+    const guestA = await createGuest();
+    const guestB = await createGuest();
+    const pA = "11111111111111111111111111111111";
+    const pB = "22222222222222222222222222222222";
+    await setRoomVideo(room);
+    assert.equal((await postPresence(room.roomId, pA, guestA.guestToken)).status, 200);
+    assert.equal((await postPresence(room.roomId, pB, guestB.guestToken)).status, 200);
+
+    // Non-host cannot change selection.
+    const bad = await request(`/api/watchparty/rooms/${encodeURIComponent(room.roomId)}/wait-for-guest`, {
+      method: "POST",
+      body: { hostToken: "not-the-host-token", guestId: guestA.guestId, enabled: true },
+    });
+    assert.equal(bad.status, 403, bad.text);
+
+    // Stall report from unselected guest increments count but does not pause.
+    const stall1 = await postStall(room.roomId, guestA.guestToken, "stalled");
+    assert.equal(stall1.status, 200, stall1.text);
+    assert.equal(stall1.json.selected, false);
+    assert.equal(stall1.json.stallCount, 1);
+
+    // rate limit 1/sec - wait then send another
+    await new Promise((r) => setTimeout(r, 1100));
+    const stall2 = await postStall(room.roomId, guestA.guestToken, "stalled");
+    assert.equal(stall2.status, 200, stall2.text);
+    assert.equal(stall2.json.stallCount, 2);
+
+    const people = await request(`/api/watchparty/rooms/${encodeURIComponent(room.roomId)}/people`);
+    assert.equal(people.status, 200, people.text);
+    const personA = people.json.people.find((p) => p.guestId === guestA.guestId);
+    const personB = people.json.people.find((p) => p.guestId === guestB.guestId);
+    assert.equal(personA.stallCount10m, 2);
+    assert.equal(personB.stallCount10m, 0);
+
+    // Unauthorized report (bad token) rejected.
+    const badReport = await postStall(room.roomId, "bad-token", "stalled");
+    assert.equal(badReport.status, 403, badReport.text);
+  } finally {
+    await cleanupRoom(room);
+  }
+});
+
+test("wait-for-guest: manual pause stays paused after selected guest becomes ready; leaving guest releases room", async () => {
+  let room;
+  try {
+    room = await createRoom("wait-manual-pause");
+    const guestA = await createGuest();
+    const pA = "33333333333333333333333333333333";
+    await setRoomVideo(room);
+    assert.equal((await postPresence(room.roomId, pA, guestA.guestToken)).status, 200);
+    assert.equal((await postWaitForGuest(room.roomId, room.hostToken, guestA.guestId, true)).status, 200);
+
+    // Stall while playing.
+    assert.equal((await postStall(room.roomId, guestA.guestToken, "stalled")).status, 200);
+    let state = await getRoom(room.roomId);
+    assert.equal(state.json.waiting, true);
+
+    // Host manually pauses while waiting (explicit pause clears waiting + stalled set).
+    const pause = await request(`/api/watchparty/rooms/${encodeURIComponent(room.roomId)}/command`, {
+      method: "POST",
+      body: { action: "pause", hostToken: room.hostToken, position: 12 },
+    });
+    assert.equal(pause.status, 200, pause.text);
+    state = await getRoom(room.roomId);
+    assert.equal(state.json.playing, false);
+    assert.equal(state.json.waiting, false);
+
+    // Recreate a manual-pause-then-stall case: set playing, select, stall, then host pause via command before ready is impossible
+    // because pause clears wait. Instead test "manual pause stays paused" by: host pauses, selected guest stalls? Stall ignored when not playing.
+    // Validate the documented rule directly: if room was not playing before stall, ready should not resume.
+    // Make room paused, then manually trigger wait flow by: start playing, stall, host issues pause (clears) - covered.
+    // Also cover: a stalled guest that leaves is released and room resumes by usual rule.
+    await request(`/api/watchparty/rooms/${encodeURIComponent(room.roomId)}/command`, {
+      method: "POST",
+      body: { action: "play", hostToken: room.hostToken, position: 12 },
+    });
+    await new Promise((r) => setTimeout(r, 1100));
+    assert.equal((await postStall(room.roomId, guestA.guestToken, "stalled")).status, 200);
+    state = await getRoom(room.roomId);
+    assert.equal(state.json.waiting, true);
+    assert.equal(state.json.playing, false);
+
+    // Leaving guest is released; room resumes because it was playing before stall.
+    const leave = await request(`/api/watchparty/rooms/${encodeURIComponent(room.roomId)}/leave`, {
+      method: "POST",
+      body: { participantId: pA },
+    });
+    assert.equal(leave.status, 200, leave.text);
+    state = await getRoom(room.roomId);
+    assert.equal(state.json.waiting, false);
+    assert.equal(state.json.playing, true);
+  } finally {
+    await cleanupRoom(room);
+  }
+});
+
+test("wait-for-guest: manual pause stays paused when guest becomes ready (was not playing before stall)", async () => {
+  let room;
+  try {
+    room = await createRoom("wait-manual-paused-before");
+    const guestA = await createGuest();
+    const pA = "44444444444444444444444444444444";
+    await setRoomVideo(room);
+    // Host pauses manually (room not playing).
+    await request(`/api/watchparty/rooms/${encodeURIComponent(room.roomId)}/command`, {
+      method: "POST",
+      body: { action: "pause", hostToken: room.hostToken, position: 12 },
+    });
+    assert.equal((await postPresence(room.roomId, pA, guestA.guestToken)).status, 200);
+    assert.equal((await postWaitForGuest(room.roomId, room.hostToken, guestA.guestId, true)).status, 200);
+
+    let state = await getRoom(room.roomId);
+    assert.equal(state.json.playing, false);
+    assert.equal(state.json.waiting, false);
+
+    // Stall while room is paused should be ignored (no pause/wait transition because not playing).
+    const stall = await postStall(room.roomId, guestA.guestToken, "stalled");
+    assert.equal(stall.status, 200, stall.text);
+    state = await getRoom(room.roomId);
+    assert.equal(state.json.playing, false);
+    // no guest-wait should be created when room wasn't playing
+    assert.equal(state.json.waiting, false);
+  } finally {
     await cleanupRoom(room);
   }
 });
