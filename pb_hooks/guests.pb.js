@@ -125,10 +125,35 @@ routerAdd("POST", "/api/watchparty/guests/name", (e) => {
   e.app.save(record);
 
   const guestNumber = Number(record.get("guestNumber"));
+  const resolvedName = trimmed || defaultName(guestNumber);
+
+  // Broadcast a name-change system event to active rooms so people panels update (no polling).
+  try {
+    const systemChat = require(`${__hooks}/lib/system-chat.js`);
+    const presences = e.app.findRecordsByFilter(
+      "watch_room_presence",
+      "guestId = {:guestId}",
+      "",
+      0,
+      0,
+      { guestId: record.id },
+    );
+    const seenRooms = {};
+    for (const presence of presences) {
+      const roomId = String(presence.get("roomId") || "");
+      if (!roomId || seenRooms[roomId]) continue;
+      seenRooms[roomId] = true;
+      // Use generic system event kind; clients refresh/update on this too.
+      systemChat.emitSystemEvent(e.app, roomId, "name-changed", record.id, resolvedName, Date.now());
+    }
+  } catch (_error) {
+    // Name update already succeeded; people lists will refresh on reconnect/join.
+  }
+
   return e.json(200, {
     guestId: record.id,
     guestNumber: guestNumber,
-    displayName: trimmed || defaultName(guestNumber),
+    displayName: resolvedName,
     isDefault: trimmed.length === 0,
   });
 });

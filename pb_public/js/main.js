@@ -240,6 +240,7 @@ import {
 import { refreshRoomList, setJoinHandler } from './lobby.js';
 import { initFullscreen } from './fullscreen.js';
 import { initChat } from './chat.js';
+import { initPeoplePanel, updateOwnDisplayName, refreshPeople } from './people.js';
 
 video.addEventListener('loadedmetadata', () => {
   if (!state.preloadedRoomState || state.roomJoined) return;
@@ -353,6 +354,7 @@ leaveRoomButton.addEventListener('click', leaveRoom);
 
 const fullscreenResizeObserver = initFullscreen();
 initChat();
+initPeoplePanel();
 
 deleteRoomButton.addEventListener('click', deleteRoom);
 function joinPendingRoom() {
@@ -624,6 +626,8 @@ identitySaveButton.addEventListener('click', async () => {
   try {
     await updateIdentityName(identityNameInput.value);
     renderIdentity();
+    updateOwnDisplayName(identity.displayName);
+    if (state.roomJoined && state.roomId) void refreshPeople(state.roomId);
     showIdentityStatus('Name saved.');
     closeIdentityEditor();
   } catch (error) {

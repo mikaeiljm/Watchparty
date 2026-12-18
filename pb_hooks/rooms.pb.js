@@ -15,6 +15,10 @@ routerAdd("POST", "/api/watchparty/rooms/create", (e) => {
   }
   const isPrivate = body.isPrivate === true;
 
+  const systemChat = require(`${__hooks}/lib/system-chat.js`);
+  const hostGuest = systemChat.resolveGuestByToken(e.app, body.guestToken);
+  const hostGuestId = hostGuest ? hostGuest.id : "";
+
   const ownerIdHash = $security.sha256(ownerId);
   const clientIpHash = $security.sha256(e.realIP());
   const hostToken = $security.randomString(48);
@@ -40,6 +44,7 @@ routerAdd("POST", "/api/watchparty/rooms/create", (e) => {
         clientIpHash: clientIpHash,
         isPrivate: isPrivate,
         roomName: roomName,
+        hostGuestId: hostGuestId,
       });
 
       // Save first so concurrent creates serialize on SQLite's write lock.
@@ -150,6 +155,24 @@ routerAdd("GET", "/api/watchparty/rooms", (e) => {
   }));
 
   return e.json(200, { rooms: rooms, limit: pageSize, offset: offset, hasMore: hasMore });
+});
+
+routerAdd("GET", "/api/watchparty/rooms/{roomId}/people", (e) => {
+  const roomId = e.request.pathValue("roomId");
+  let room;
+  try {
+    room = e.app.findRecordById("watch_rooms", roomId);
+  } catch (_error) {
+    return e.json(404, { error: "Room not found." });
+  }
+
+  const roomPeople = require(`${__hooks}/lib/room-people.js`);
+  const people = roomPeople.listRoomPeople(e.app, roomId, Date.now());
+  return e.json(200, {
+    roomId: room.id,
+    hostGuestId: String(room.get("hostGuestId") || ""),
+    people: people,
+  });
 });
 
 routerAdd("POST", "/api/watchparty/rooms/{roomId}/presence", (e) => {

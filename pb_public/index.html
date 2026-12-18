@@ -139,6 +139,15 @@
                       <label for="guest-volume" class="guest-volume-slider-label">Volume</label>
                       <input id="guest-volume" type="range" min="0" max="1" step="0.01" value="1" aria-label="Volume">
                     </div>
+                    <button id="people-fs-toggle" type="button" class="secondary-button people-fs-toggle" aria-expanded="false" aria-controls="people-fs-panel">People <span id="people-fs-count" class="people-count">0</span></button>
+                  </div>
+                  <div id="people-fs-panel" class="people-fs-panel" hidden>
+                    <div class="people-fs-header">
+                      <span class="people-fs-title">People</span>
+                      <button id="people-fs-close" type="button" class="secondary-button people-fs-close" aria-label="Close people list">X</button>
+                    </div>
+                    <p id="people-fs-status" class="people-status" role="status" aria-live="polite"></p>
+                    <ul id="people-fs-list" class="people-list people-fs-list" aria-label="People in this room"></ul>
                   </div>
                 </div>
                 <p id="status" class="status" role="status" aria-live="polite">Enter a video URL to get started.</p>
@@ -177,6 +186,17 @@
           <span id="room-type-badge" class="room-type-badge" hidden></span>
         </div>
         <p id="room-status-live" class="room-status" role="status" aria-live="polite"></p>
+
+        <div id="people-panel" class="people-panel">
+          <button id="people-toggle" type="button" class="secondary-button people-toggle" aria-expanded="false" aria-controls="people-body">
+            <span>People</span>
+            <span id="people-count" class="people-count">0</span>
+          </button>
+          <div id="people-body" class="people-body" hidden>
+            <p id="people-status" class="people-status" role="status" aria-live="polite">No one is here yet.</p>
+            <ul id="people-list" class="people-list" aria-label="People in this room"></ul>
+          </div>
+        </div>
         <div id="room-share" class="room-share" hidden>
           <div class="room-share-heading">
             <label for="room-link">Share this room link</label>

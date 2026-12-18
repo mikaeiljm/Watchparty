@@ -32,6 +32,59 @@ img, video { max-width: 100%; }
 .site-tagline, .card-subtitle, .note { margin: 0; color: #a4a9b8; line-height: 1.6; }
 .note { margin-top: 14px; font-size: 13px; }
 
+/* People panel (room info) */
+.people-panel { margin-top: 10px; }
+.people-toggle { width: 100%; min-height: 42px; display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 12px; }
+.people-count { min-width: 24px; padding: 2px 8px; border-radius: 999px; background: #2a3040; color: #f3f5fa; font-size: 12px; line-height: 1.4; text-align: center; }
+.people-body { margin-top: 8px; padding: 10px 12px; border: 1px solid #34394a; border-radius: 10px; background: #10131c; }
+.people-status { margin: 0; color: #aeb6cd; font-size: 13px; }
+.people-status:empty { display: none; }
+.people-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.people-list:not(:empty) { margin-top: 8px; }
+.people-item { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-width: 0; }
+.people-name { color: #f3f5fa; font-size: 14px; overflow-wrap: anywhere; }
+.people-badges { display: inline-flex; align-items: center; gap: 6px; flex-shrink: 0; }
+.people-badge { padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 700; }
+.people-badge-host { color: #ffe7a3; background: #3a2f12; border: 1px solid #6a5520; }
+.people-badge-you { color: #cfe1ff; background: #182843; border: 1px solid #35507a; }
+
+/* Fullscreen people popover (read-only, closed by default) */
+.people-fs-toggle { display: none !important; }
+.people-fs-panel { display: none; }
+.player-card:fullscreen .people-fs-toggle {
+  display: inline-flex !important;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 4px 8px;
+  border-radius: 7px;
+  font-size: 12px;
+}
+.player-card:fullscreen .people-fs-toggle[hidden] { display: none !important; }
+.player-card:fullscreen .people-fs-panel {
+  display: block;
+  position: absolute;
+  top: max(48px, calc(env(safe-area-inset-top) + 40px));
+  left: max(8px, env(safe-area-inset-left));
+  z-index: 4;
+  width: min(280px, calc(100% - 16px - env(safe-area-inset-left) - env(safe-area-inset-right)));
+  max-height: min(50vh, 320px);
+  overflow: auto;
+  padding: 10px;
+  border: 1px solid #34394a;
+  border-radius: 10px;
+  background: rgba(16, 19, 28, 0.96);
+}
+.player-card:fullscreen .people-fs-panel[hidden] { display: none !important; }
+.player-card:fullscreen.controls-hidden .people-fs-panel { opacity: 0; pointer-events: none; }
+.people-fs-header { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
+.people-fs-title { color: #f3f5fa; font-size: 13px; font-weight: 700; }
+.people-fs-close { min-width: 32px; min-height: 32px; padding: 4px 8px; border-radius: 7px; font-size: 12px; }
+.player-card:fullscreen.chat-open .people-fs-panel { max-width: calc(100% - min(34vw, 420px) - 16px - env(safe-area-inset-left)); }
+@media (max-width: 700px) {
+  .player-card:fullscreen.chat-open .people-fs-panel { max-width: calc(100% - 16px - env(safe-area-inset-left) - env(safe-area-inset-right)); }
+}
+
 .site-header {
   display: flex;
   flex-direction: column;

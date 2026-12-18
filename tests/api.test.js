@@ -1147,6 +1147,78 @@ test("chat rate limit allows 5 messages per 10 seconds per guest per room", asyn
   assert.equal(other.status, 200, other.text);
 });
 
+test("people endpoint returns current non-stale participants and no sensitive fields", async () => {
+  let room;
+  try {
+    room = await createRoom("people-list-test", "0123456789abcdef0123456789abcdef", false);
+    const guestA = await createGuest();
+    const guestB = await createGuest();
+    const participantA = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+    const participantB = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+
+    const pA = await postPresence(room.roomId, participantA, guestA.guestToken);
+    const pB = await postPresence(room.roomId, participantB, guestB.guestToken);
+    assert.equal(pA.status, 200, pA.text);
+    assert.equal(pB.status, 200, pB.text);
+
+    // Make A stale (older than 30s) so it must be excluded.
+    const stale = await request("/api/watchparty/test/presence", {
+      method: "POST",
+      body: { roomId: room.roomId, participantId: participantA, lastSeenAt: Date.now() - 31000 },
+    });
+    assert.equal(stale.status, 200, stale.text);
+
+    const people = await request(`/api/watchparty/rooms/${encodeURIComponent(room.roomId)}/people`);
+    assert.equal(people.status, 200, people.text);
+    assert.equal(people.json.roomId, room.roomId);
+    assert.ok(Array.isArray(people.json.people));
+    assert.equal(people.json.people.length, 1);
+    assert.equal(people.json.people[0].guestId, guestB.guestId);
+    assert.equal(people.json.people[0].displayName, guestB.displayName);
+
+    // No sensitive fields.
+    const raw = people.text;
+    assert.equal(raw.includes("guestToken"), false);
+    assert.equal(raw.includes("participantId"), false);
+    assert.equal(raw.includes("ownerIdHash"), false);
+    assert.equal(raw.includes("clientIpHash"), false);
+    assert.equal(raw.includes("hostToken"), false);
+    for (const person of people.json.people) {
+      assert.deepEqual(Object.keys(person).sort(), ["displayName", "guestId"]);
+    }
+  } finally {
+    await cleanupRoom(room);
+  }
+});
+
+test("people endpoint updates on join and leave system events flow (join/explicit leave)", async () => {
+  let room;
+  try {
+    room = await createRoom("people-join-leave-test", "0123456789abcdef0123456789abcdef", false);
+    const guest = await createGuest();
+    const participantId = "cccccccccccccccccccccccccccccccc";
+
+    const joined = await postPresence(room.roomId, participantId, guest.guestToken);
+    assert.equal(joined.status, 200, joined.text);
+
+    let people = await request(`/api/watchparty/rooms/${encodeURIComponent(room.roomId)}/people`);
+    assert.equal(people.status, 200, people.text);
+    assert.equal(people.json.people.some((p) => p.guestId === guest.guestId && p.displayName === guest.displayName), true);
+
+    const leave = await request(`/api/watchparty/rooms/${encodeURIComponent(room.roomId)}/leave`, {
+      method: "POST",
+      body: { participantId },
+    });
+    assert.equal(leave.status, 200, leave.text);
+
+    people = await request(`/api/watchparty/rooms/${encodeURIComponent(room.roomId)}/people`);
+    assert.equal(people.status, 200, people.text);
+    assert.equal(people.json.people.some((p) => p.guestId === guest.guestId), false);
+  } finally {
+    await cleanupRoom(room);
+  }
+});
+
 test("system chat: joined is broadcast on first presence only, not to sender, and not stored", async () => {
   let room;
   let realtimeA;
@@ -1178,6 +1250,11 @@ test("system chat: joined is broadcast on first presence only, not to sender, an
     assert.equal(payload.guestId, guestA.guestId);
     assert.equal(payload.displayName, guestA.displayName);
     assert.ok(Number.isFinite(payload.at));
+
+    // People list reflects the joined participant.
+    const people = await request(`/api/watchparty/rooms/${encodeURIComponent(room.roomId)}/people`);
+    assert.equal(people.status, 200, people.text);
+    assert.equal(people.json.people.some((p) => p.guestId === guestA.guestId), true);
 
     // Refresh within 60s: same presence record updated, no join message.
     const refresh = await postPresence(room.roomId, participantA, guestA.guestToken);
@@ -1234,6 +1311,11 @@ test("system chat: explicit leave broadcasts left and removes presence", async (
     const payload = JSON.parse(seen.data);
     assert.equal(payload.displayName, guest.displayName);
     assert.equal(payload.roomId, room.roomId);
+
+    // People list no longer includes the left participant.
+    const people = await request(`/api/watchparty/rooms/${encodeURIComponent(room.roomId)}/people`);
+    assert.equal(people.status, 200, people.text);
+    assert.equal(people.json.people.some((p) => p.guestId === guest.guestId), false);
 
     const stats = await request(`/api/watchparty/test/room?${new URLSearchParams({ roomId: room.roomId }).toString()}`);
     // room exists; presence removed is validated indirectly by no duplicate leave side effects + cleanup test below.

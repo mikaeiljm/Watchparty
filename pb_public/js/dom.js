@@ -54,3 +54,17 @@ export const chatStatus = document.querySelector('#chat-status');
 export const chatOpenButton = document.querySelector('#chat-open');
 export const chatCloseButton = document.querySelector('#chat-close');
 export const chatFullscreenOpenButton = document.querySelector('#chat-fullscreen-open');
+
+export const peoplePanel = document.querySelector('#people-panel');
+export const peopleToggle = document.querySelector('#people-toggle');
+export const peopleBody = document.querySelector('#people-body');
+export const peopleCount = document.querySelector('#people-count');
+export const peopleStatus = document.querySelector('#people-status');
+export const peopleList = document.querySelector('#people-list');
+
+export const peopleFsToggle = document.querySelector('#people-fs-toggle');
+export const peopleFsPanel = document.querySelector('#people-fs-panel');
+export const peopleFsClose = document.querySelector('#people-fs-close');
+export const peopleFsCount = document.querySelector('#people-fs-count');
+export const peopleFsStatus = document.querySelector('#people-fs-status');
+export const peopleFsList = document.querySelector('#people-fs-list');

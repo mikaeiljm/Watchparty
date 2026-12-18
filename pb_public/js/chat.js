@@ -77,6 +77,8 @@ function renderMessage(payload) {
 
 function renderSystemMessage(payload) {
   if (!payload || payload.type !== 'system') return;
+  // Name changes are used to refresh the people panel; no chat line needed.
+  if (payload.kind === 'name-changed') return;
   // Do not show a participant's own join/leave event back to them.
   if (payload.guestId && identity.guestId && payload.guestId === identity.guestId) return;
 

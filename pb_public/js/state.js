@@ -48,4 +48,6 @@ export const state = {
   hostConnectivityPendingFailure: false,
   hostConnectivityRecovering: false,
   hostConnectivityListenersBound: false,
+  roomPeople: [],
+  roomHostGuestId: '',
 };

@@ -71,7 +71,7 @@ System chat events are **not stored** in `watch_messages`, do not count toward t
 Payload shape (generic/extensible):
 
 - `type`: `"system"`
-- `kind`: `"joined" | "left"` (future kinds may be added, e.g. `"connection-lost"`)
+- `kind`: `"joined" | "left" | "name-changed"` (future kinds may be added, e.g. `"connection-lost"`)
 - `guestId`: guest identity id (server-resolved)
 - `displayName`: server-resolved display name at the time of the event
 - `at`: server timestamp (ms)
@@ -81,11 +81,23 @@ Current producers:
 - `POST /api/watchparty/rooms/{roomId}/presence`: emits `joined` only when a presence record is created for the first time (not on refresh/heartbeat updates).
 - `POST /api/watchparty/rooms/{roomId}/leave`: emits `left` when an explicit leave removes an existing presence record.
 - `watchparty-cleanup` cron: emits `left` for stale/disconnected presence records older than 60s before deleting them.
+- `POST /api/watchparty/guests/name`: emits `name-changed` to active rooms where that guest has a presence record (used to refresh the people panel; no chat line is rendered).
 
 Constraints:
 - Display names are resolved on the server from the guest identity; clients must not supply/trust a name for system events.
 - Flood protection: at most 10 system events per minute per room (extra events are dropped).
 - Clients must render unknown `kind` values with a safe neutral fallback and must not show a system event back to its own `guestId`.
+
+## People panel (current)
+
+- `GET /api/watchparty/rooms/{roomId}/people` returns the current non-stale room participants.
+- A participant is included only when their presence `lastSeenAt` is within the last 30 seconds (same freshness window as room online counts).
+- Response shape: `{ roomId, hostGuestId, people: [{ guestId, displayName }] }`.
+- `hostGuestId` is the room creator's guest identity id when known (set at room creation when a guest token was provided); clients use it to show the "Host" label.
+- Only `guestId` and `displayName` are returned per person. **Never** return tokens, participantIds, owner/client IP hashes, or host tokens.
+- Display names are resolved on the server from `watch_guests`; participants without a guest identity are shown as `"Guest"`.
+- The client fetches the list on room join and on realtime reconnect, and updates it from existing realtime `joined`/`left` (and `name-changed`) system events. No periodic polling.
+- The list follows the same join/leave detection as presence/chat: explicit leave is immediate; closed-tab/lost-connection removal is announced/removed by cleanup after ~1-2 minutes.
 
 ## Planned extension points (not implemented)
 

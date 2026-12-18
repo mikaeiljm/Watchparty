@@ -132,6 +132,18 @@ provider tries Aparat's newer video-info endpoint first and the legacy endpoint
 as a fallback. It returns HLS when enabled, otherwise the available MP4 qualities.
 The resolver currently supports Aparat page links only.
 
+## People panel
+
+- The room view includes a collapsible **People** panel (closed by default) that
+  shows who is currently in the room.
+- Each entry shows the server-resolved display name, a **Host** label for the
+  room host, and a **You** marker for your own identity.
+- The list is fetched on join/reconnect and updated from existing realtime
+  join/leave (and name-change) system events. No periodic polling.
+- It uses the same presence freshness as room counts (30 seconds) and the same
+  leave detection (explicit leave is immediate; closed tab/lost connection is
+  removed after about 1-2 minutes).
+
 ## Room chat
 
 - Each room has a lightweight chat. Messages are stored one row per message in

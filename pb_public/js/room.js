@@ -33,6 +33,7 @@ import {
 } from './sync.js';
 import { refreshRoomList } from './lobby.js';
 import { handleChatRealtimeEvent, loadChatHistory, resetChatUi } from './chat.js';
+import { handlePeopleSystemEvent, refreshPeople, resetPeopleUi } from './people.js';
 
 let fallbackRoomOwnerId = '';
 
@@ -215,6 +216,7 @@ export function finishRoomExit(id, message) {
   updateRoomUrl();
   showRoomStatus(message);
   resetChatUi();
+  resetPeopleUi();
   refreshRoomList();
 }
 
@@ -345,6 +347,7 @@ function startRoomRealtime() {
       const connection = JSON.parse(event.data);
       await updateRealtimeSubscriptions(connection.clientId);
       await refreshRoomState();
+      await refreshPeople(state.roomId);
       showRoomStatus(state.isRoomHost ? 'You are the host. Share the link to invite guests.' : 'Connected to the room.');
     } catch (error) {
       showRoomStatus(`Room reconnect failed: ${error.message}`, true);
@@ -357,6 +360,7 @@ function startRoomRealtime() {
       if (payload.type === 'chat' || payload.type === 'system') {
         if (payload.roomId !== state.roomId) return;
         handleChatRealtimeEvent(payload);
+        if (payload.type === 'system') handlePeopleSystemEvent(payload);
         return;
       }
       if (payload.deleted && payload.roomId === state.roomId) {
@@ -415,7 +419,7 @@ export async function enterRoom(id, token = '', isPrivate) {
     }
     startRoomRealtime();
     startRoomPresence();
-    await loadChatHistory(id);
+    await Promise.all([loadChatHistory(id), refreshPeople(id)]);
     setRoomJoinedMarker(id, true);
     if (state.isRoomHost) beginHostHeartbeats();
     else showRoomStatus('Connected as a guest. Playback is controlled by the host.');
@@ -432,14 +436,16 @@ export async function createRoom() {
   hideExistingRoomAction();
   showRoomStatus('Creating a room…');
   try {
+    const createBody = {
+      roomName: roomNameInput.value.trim(),
+      ownerId: getRoomOwnerId(),
+      isPrivate: privateRoomRadio.checked,
+    };
+    if (identity.guestToken) createBody.guestToken = identity.guestToken;
     const created = await requestJson('/api/watchparty/rooms/create', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        roomName: roomNameInput.value.trim(),
-        ownerId: getRoomOwnerId(),
-        isPrivate: privateRoomRadio.checked,
-      }),
+      body: JSON.stringify(createBody),
     });
     const storageKey = `watch-party-host:${created.roomId}`;
     state.roomHostToken = created.hostToken;
