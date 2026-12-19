@@ -233,6 +233,12 @@ export function applyRoomPlayback(state) {
   }
 
   if (state.playing && video.paused) {
+    // If host had manually paused before/during guest-wait, stay paused on resume.
+    if (sharedState.isRoomHost && sharedState.hostManualPausedDuringGuestWait) {
+      sharedState.hostManualPausedDuringGuestWait = false;
+      showRoomStatus('Room resumed. You are still paused.');
+      return;
+    }
     sharedState.ignoredPlayEvents += 1;
     video.play().catch((error) => {
       sharedState.ignoredPlayEvents = Math.max(0, sharedState.ignoredPlayEvents - 1);
@@ -241,6 +247,9 @@ export function applyRoomPlayback(state) {
   } else if (!state.playing && !video.paused) {
     sharedState.ignoredPauseEvents += 1;
     video.pause();
+  } else if (state.playing && sharedState.isRoomHost) {
+    // Resume path when host was already paused: flag consumed.
+    sharedState.hostManualPausedDuringGuestWait = false;
   }
 }
 
@@ -258,10 +267,34 @@ export async function applyRoomState(state, requestStarted, receivedAt) {
   }
   const prevWaitingKind = sharedState.latestRoomState?.waitingFor?.kind || '';
   const prevWaiting = sharedState.latestRoomState?.waiting === true;
+  const prevHostGuestWaitActive = sharedState.hostGuestWaitActive === true;
   sharedState.latestRoomTimestamp = state.stateTimestamp;
   sharedState.latestRoomState = state;
   noteRoomPlaybackState(state);
   observeServerClock(state, requestStarted, receivedAt);
+
+  const nextWaitingKind = state?.waitingFor?.kind || '';
+  const nextWaiting = state?.waiting === true;
+  const isGuestWait = nextWaiting && nextWaitingKind === 'guest';
+
+  if (sharedState.isRoomHost) {
+    if (isGuestWait && !prevHostGuestWaitActive) {
+      sharedState.hostGuestWaitActive = true;
+      sharedState.hostGuestWaitWasPlaying = !video.paused && !video.ended;
+      sharedState.hostManualPausedDuringGuestWait = !sharedState.hostGuestWaitWasPlaying;
+    } else if (!isGuestWait && prevHostGuestWaitActive) {
+      sharedState.hostGuestWaitActive = false;
+      // Keep hostManualPausedDuringGuestWait as a one-shot so applyRoomPlayback
+      // can honor "manual pause stays paused" on the resume state.
+      sharedState.hostGuestWaitWasPlaying = false;
+    } else if (isGuestWait) {
+      sharedState.hostGuestWaitActive = true;
+    }
+  } else {
+    sharedState.hostGuestWaitActive = false;
+    sharedState.hostManualPausedDuringGuestWait = false;
+  }
+
   if (state.waiting || !state.playing) {
     sharedState.hostPlaybackFrozen = false;
     sharedState.hostPlaybackFrozenPosition = 0;
@@ -270,8 +303,6 @@ export async function applyRoomState(state, requestStarted, receivedAt) {
     armStaleHostStateGuard(state);
   }
   // Refresh people panel when guest-wait state changes (buffering markers / counts).
-  const nextWaitingKind = state?.waitingFor?.kind || '';
-  const nextWaiting = state?.waiting === true;
   if (prevWaiting !== nextWaiting || prevWaitingKind !== nextWaitingKind || (nextWaiting && nextWaitingKind === 'guest')) {
     import('./people.js').then(({ refreshPeople }) => refreshPeople(sharedState.roomId)).catch(() => {});
   }
@@ -282,7 +313,7 @@ export async function applyRoomState(state, requestStarted, receivedAt) {
   }
 
   if (state.originalVideoUrl === sharedState.currentOriginalUrl) {
-    if (sharedState.pendingRoomVideoLoadId === sharedState.videoLoadSequence && state.stateTimestamp >= sharedState.pendingRoomVideoState.stateTimestamp) {
+    if (sharedState.pendingRoomVideoLoadId === sharedState.videoLoadSequence && sharedState.pendingRoomVideoState && state.stateTimestamp >= sharedState.pendingRoomVideoState.stateTimestamp) {
       sharedState.videoLoadSequence += 1;
       clearPendingRoomVideoLoad();
     }
@@ -331,6 +362,8 @@ export async function sendRoomCommand(action, extra = {}) {
   if (!sharedState.roomJoined || !sharedState.isRoomHost || !sharedState.roomHostToken) return;
   // During host stall/quality reload, suppress playback commands caused by the reload itself.
   if (sharedState.hostWaitSuppressCommands && ['play', 'pause', 'seek', 'heartbeat'].includes(action)) return;
+  // While server is waiting for a guest, block host play/seek/heartbeat commands (manual pause is allowed).
+  if (sharedState.hostGuestWaitActive && ['play', 'seek', 'heartbeat'].includes(action)) return;
   const command = {
     action,
     hostToken: sharedState.roomHostToken,

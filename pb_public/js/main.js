@@ -467,6 +467,11 @@ video.addEventListener('stalled', () => {
 video.addEventListener('seeking', () => {
   if (!isHostControllingRoom()) return;
   if (state.ignoredSeekEvents > 0) return; // programmatic sync seek, not user action
+  if (state.hostGuestWaitActive) {
+    // Block host seek while waiting for a guest; sync will snap back.
+    state.hostSeeking = false;
+    return;
+  }
   const seekFrom = Number.isFinite(state.hostLastStablePosition) ? state.hostLastStablePosition : (Number(video.currentTime) || 0);
   state.hostSeeking = true;
   clearTimeout(state.hostWaitTimer);
@@ -494,6 +499,13 @@ video.addEventListener('play', () => {
       state.hostWaitWasPlaying = true;
       return;
     }
+    if (state.hostGuestWaitActive) {
+      // Server is waiting for a guest; keep host paused locally.
+      state.hostManualPausedDuringGuestWait = false;
+      state.ignoredPauseEvents += 1;
+      video.pause();
+      return;
+    }
     sendRoomCommand('play');
   }
 });
@@ -513,6 +525,13 @@ video.addEventListener('pause', () => {
       // Ignore browser/buffering pauses when media is actually starved.
       if (hostReallyOutOfBuffer()) return;
       state.hostWaitWasPlaying = false;
+      return;
+    }
+    if (state.hostGuestWaitActive) {
+      // Manual pause while room is waiting for a guest: stay paused after release.
+      if (hostReallyOutOfBuffer()) return;
+      state.hostManualPausedDuringGuestWait = true;
+      // Do not send pause command (would clear guest wait on server).
       return;
     }
     sendRoomCommand('pause');
@@ -537,10 +556,15 @@ video.addEventListener('seeked', () => {
     const position = Number(video.currentTime) || 0;
     if (state.hostWaitActive) {
       // Keep room waiting at the new seek position. Do not resume until media is ready.
-      sendRoomCommand('wait', { position, waiting: true });
+      sendRoomCommand('wait', { position, waiting: true, waitingFor: { kind: 'host' } });
       if (video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA) {
         maybeResolveHostWait();
       }
+      return;
+    }
+    if (state.hostGuestWaitActive) {
+      // Block host seeks while room is waiting for a guest; snap back to room position.
+      if (state.latestRoomState) applyRoomPlayback(state.latestRoomState);
       return;
     }
     // Seek completed but media may still be buffering on slow connection.

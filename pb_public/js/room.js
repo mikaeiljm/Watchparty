@@ -369,7 +369,9 @@ function startRoomRealtime() {
         finishRoomExit(payload.roomId, 'The host deleted this room.');
         return;
       }
-      if (state.isRoomHost) return;
+      const isGuestWaitState = payload && payload.waiting === true && payload.waitingFor && payload.waitingFor.kind === 'guest';
+      const hostWasGuestWaiting = state.hostGuestWaitActive === true;
+      if (state.isRoomHost && !isGuestWaitState && !hostWasGuestWaiting) return;
       applyRoomState(payload, Date.now(), Date.now()).catch((error) => {
         showRoomStatus(`Could not apply a room update: ${error.message}`, true);
       });

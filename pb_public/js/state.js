@@ -50,4 +50,7 @@ export const state = {
   hostConnectivityListenersBound: false,
   roomPeople: [],
   roomHostGuestId: '',
+  hostGuestWaitActive: false,
+  hostGuestWaitWasPlaying: false,
+  hostManualPausedDuringGuestWait: false,
 };

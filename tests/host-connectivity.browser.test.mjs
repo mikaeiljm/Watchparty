@@ -76,6 +76,18 @@ function makeStubs() {
       export const loadChatHistory = async () => {};
       export const resetChatUi = () => {};
     `,
+    '/js/people.js': `
+      export const initPeoplePanel = () => {};
+      export const refreshPeople = async () => {};
+      export const resetPeopleUi = () => {};
+      export const handlePeopleSystemEvent = () => {};
+      export const updateOwnDisplayName = () => {};
+    `,
+    '/js/stall-report.js': `
+      export const initStallReporter = () => {};
+      export const resetStallReporter = () => {};
+      export const noteRoomPlaybackState = () => {};
+    `,
   };
 }
 
