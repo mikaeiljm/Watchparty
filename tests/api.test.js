@@ -1388,7 +1388,7 @@ test("system chat: explicit leave broadcasts left and removes presence", async (
   }
 });
 
-test("system chat: cleanup announces left for stale presence after 60s and removes it", async () => {
+test("system chat: cleanup announces left for stale presence after 180s and removes it", async () => {
   let room;
   let realtime;
   try {
@@ -1401,11 +1401,38 @@ test("system chat: cleanup announces left for stale presence after 60s and remov
 
     const joined = await postPresence(room.roomId, participantId, guest.guestToken);
     assert.equal(joined.status, 200, joined.text);
+    // Consume the initial join event so later checks only see new events.
+    await realtime.waitFor((message) => {
+      if (message.event !== `watchparty-room-${room.roomId}`) return false;
+      const p = JSON.parse(message.data);
+      return p.type === "system" && p.kind === "joined" && p.guestId === guest.guestId;
+    });
 
-    // Make presence stale (>60s) so cleanup treats as disconnect.
+    // 120s-old presence must NOT be treated as disconnected (mobile lock tolerance).
+    const notStaleYet = await request("/api/watchparty/test/presence", {
+      method: "POST",
+      body: { roomId: room.roomId, participantId, lastSeenAt: Date.now() - 120000 },
+    });
+    assert.equal(notStaleYet.status, 200, notStaleYet.text);
+    const noCleanup = await request("/api/watchparty/test/cleanup", { method: "POST" });
+    assert.equal(noCleanup.status, 200, noCleanup.text);
+    // No left event should have been emitted for a 120s-old presence.
+    let unexpectedLeft = null;
+    try {
+      unexpectedLeft = await realtime.waitFor((message) => {
+        if (message.event !== `watchparty-room-${room.roomId}`) return false;
+        const p = JSON.parse(message.data);
+        return p.type === "system" && p.kind === "left" && p.guestId === guest.guestId;
+      }, 400);
+    } catch {
+      unexpectedLeft = null;
+    }
+    assert.equal(unexpectedLeft, null, "120s-old presence should not be treated as disconnected");
+
+    // Make presence stale (>180s) so cleanup treats as disconnect.
     const stale = await request("/api/watchparty/test/presence", {
       method: "POST",
-      body: { roomId: room.roomId, participantId, lastSeenAt: Date.now() - 70000 },
+      body: { roomId: room.roomId, participantId, lastSeenAt: Date.now() - 190000 },
     });
     assert.equal(stale.status, 200, stale.text);
 

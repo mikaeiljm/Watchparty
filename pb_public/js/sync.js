@@ -234,9 +234,11 @@ export function applyRoomPlayback(state) {
 
   if (state.playing && video.paused) {
     // If host had manually paused before/during guest-wait, stay paused on resume.
+    // Send a normal pause command so server/guests agree the room is paused.
     if (sharedState.isRoomHost && sharedState.hostManualPausedDuringGuestWait) {
       sharedState.hostManualPausedDuringGuestWait = false;
       showRoomStatus('Room resumed. You are still paused.');
+      void sendRoomCommand('pause', { position: Number(video.currentTime) || 0, waiting: false });
       return;
     }
     sharedState.ignoredPlayEvents += 1;
@@ -283,10 +285,15 @@ export async function applyRoomState(state, requestStarted, receivedAt) {
       sharedState.hostGuestWaitWasPlaying = !video.paused && !video.ended;
       sharedState.hostManualPausedDuringGuestWait = !sharedState.hostGuestWaitWasPlaying;
     } else if (!isGuestWait && prevHostGuestWaitActive) {
+      const keepManualPause = sharedState.hostManualPausedDuringGuestWait === true
+        && state.playing === true && state.waiting === false;
       sharedState.hostGuestWaitActive = false;
+      sharedState.hostGuestWaitWasPlaying = false;
       // Keep hostManualPausedDuringGuestWait as a one-shot so applyRoomPlayback
       // can honor "manual pause stays paused" on the resume state.
-      sharedState.hostGuestWaitWasPlaying = false;
+      if (!keepManualPause) {
+        sharedState.hostManualPausedDuringGuestWait = false;
+      }
     } else if (isGuestWait) {
       sharedState.hostGuestWaitActive = true;
     }

@@ -102,7 +102,7 @@ function getRoomParticipantId() {
   return participantId;
 }
 
-async function sendRoomPresence() {
+export async function sendRoomPresence() {
   if (!state.roomJoined || !state.roomId) return;
   try {
     const body = { participantId: getRoomParticipantId() };

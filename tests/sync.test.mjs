@@ -7,6 +7,7 @@ function loadSync() {
     roomJoined: true,
     roomId: 'room1',
     isRoomHost: false,
+    roomHostToken: '',
     serverClockOffset: 0,
     latestRoomTimestamp: 0,
     latestRoomState: null,
@@ -20,8 +21,10 @@ function loadSync() {
     hostPlaybackFrozen: false,
     hostPlaybackFrozenPosition: 0,
     currentOriginalUrl: 'https://example.com/a.mp4',
+    hostCommandQueue: Promise.resolve(),
   };
   const statuses = [];
+  const commands = [];
   const video = {
     paused: false,
     ended: false,
@@ -36,7 +39,13 @@ function loadSync() {
   globalThis.__m = {
     state,
     video,
-    api: { fetchRoomState: async () => { throw new Error('not used'); }, requestJson: async () => ({}) },
+    api: {
+      fetchRoomState: async () => { throw new Error('not used'); },
+      requestJson: async (_url, options) => {
+        if (options?.body) commands.push(JSON.parse(options.body));
+        return {};
+      },
+    },
     player: { loadVideoUrl: async () => 1, waitForVideoMetadata: async () => {} },
     ui: { showRoomStatus: (msg) => statuses.push(msg) },
   };
@@ -60,7 +69,7 @@ function loadSync() {
     .replace(/export async function /g, 'async function ');
   src += `\nexport { observeServerClock, clearStaleHostStateGuard, expectedRoomPosition, applyRoomPlayback, applyRoomState, refreshRoomState, sendRoomCommand, beginHostHeartbeats };`;
   const url = 'data:text/javascript;base64,' + Buffer.from(src + `\n// ${Math.random()}-${Date.now()}`).toString('base64');
-  return import(url).then((mod) => ({ mod, state, video, statuses }));
+  return import(url).then((mod) => ({ mod, state, video, statuses, commands }));
 }
 
 function freshPlayingState(tsAgeMs, { position = 10, playing = true, waiting = false, stateTimestamp } = {}) {
@@ -339,4 +348,40 @@ test('manual pause remains paused even when state would drift-correct on resume'
   assert.equal(state.hostPlaybackFrozen, false);
   // paused state still corrects oversized drift position to authoritative paused position
   assert.equal(video.currentTime, 50);
+});
+
+test('host manual pause during guest-wait stays paused on release resume and sends pause command', async () => {
+  const { mod, state, video, statuses, commands } = await loadSync();
+  state.isRoomHost = true;
+  state.roomHostToken = 'tok';
+  state.roomId = 'room1';
+  video.paused = false;
+  video.currentTime = 120;
+
+  const now = Date.now();
+  const guestWait = freshPlayingState(0, { position: 100, playing: false, waiting: true, stateTimestamp: now });
+  guestWait.waitingFor = { kind: 'guest', guestId: 'g1', displayName: 'Guest-2' };
+  guestWait.serverNow = now;
+  await mod.applyRoomState(guestWait, now, now);
+  assert.equal(video.paused, true);
+  assert.equal(state.hostGuestWaitActive, true);
+
+  // Host manually pauses while guest-wait is active.
+  state.hostManualPausedDuringGuestWait = true;
+  video.paused = true;
+
+  // Server releases guest-wait by resuming playback.
+  commands.length = 0;
+  const resumeNow = Date.now();
+  const resume = freshPlayingState(0, { position: 100, playing: true, waiting: false, stateTimestamp: resumeNow });
+  resume.serverNow = resumeNow;
+  await mod.applyRoomState(resume, resumeNow, resumeNow);
+  await new Promise((r) => setTimeout(r, 0));
+
+  assert.equal(video.paused, true, 'host stays locally paused');
+  assert.equal(statuses.at(-1), 'Room resumed. You are still paused.');
+  assert.deepEqual(commands, [
+    { action: 'pause', hostToken: 'tok', position: 100, waiting: false },
+  ], 'host sends authoritative pause so server/guests agree');
+  assert.equal(state.hostManualPausedDuringGuestWait, false);
 });

@@ -62,7 +62,7 @@ Payload fields:
 - Presence heartbeats are separate (`watch_room_presence`) and used for room activity/participant liveness metadata, not playback control.
 - Presence identity: `roomId` + `participantId` (session/browser tab id) is the unique presence key; `guestId` is stored as metadata for server-resolved system chat names.
 - Explicit leave (`POST /rooms/{id}/leave`) removes that presence record immediately.
-- The cleanup cron runs every minute and treats presence records with `lastSeenAt` older than 60 seconds as disconnected: it broadcasts a `left` system chat event (when `guestId` is known) and then deletes that presence record. Detection/announcement takes about 1 to 2 minutes (60s staleness threshold + up to ~60s cron interval). A quick refresh within 60 seconds keeps the same presence record alive via heartbeats, so it produces no leave/join messages.
+- The cleanup cron runs every minute and treats presence records with `lastSeenAt` older than 180 seconds as disconnected: it broadcasts a `left` system chat event (when `guestId` is known) and then deletes that presence record. Detection/announcement takes about 3 to 4 minutes (180s staleness threshold + up to ~60s cron interval). This tolerance avoids false left/joined churn when a phone is locked or the app is briefly switched away; clients also send a presence heartbeat immediately when the tab becomes visible again. A quick refresh within 180 seconds keeps the same presence record alive via heartbeats, so it produces no leave/join messages.
 
 ## Chat system events (current)
 
@@ -80,7 +80,7 @@ Payload shape (generic/extensible):
 Current producers:
 - `POST /api/watchparty/rooms/{roomId}/presence`: emits `joined` only when a presence record is created for the first time (not on refresh/heartbeat updates).
 - `POST /api/watchparty/rooms/{roomId}/leave`: emits `left` when an explicit leave removes an existing presence record.
-- `watchparty-cleanup` cron: emits `left` for stale/disconnected presence records older than 60s before deleting them.
+- `watchparty-cleanup` cron: emits `left` for stale/disconnected presence records older than 180s before deleting them.
 - `POST /api/watchparty/guests/name`: emits `name-changed` to active rooms where that guest has a presence record (used to refresh the people panel; no chat line is rendered).
 
 Constraints:

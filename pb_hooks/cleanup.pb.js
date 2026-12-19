@@ -2,13 +2,14 @@
 
 cronAdd("watchparty-cleanup", "* * * * *", () => {
   const now = Date.now();
-  const disconnectCutoff = now - 60 * 1000;
+  // 180s: tolerate brief phone lock/app-switch without false left/joined churn.
+  const disconnectCutoff = now - 180 * 1000;
   const lifetimeCutoff = now - 12 * 60 * 60 * 1000;
   const idleCutoff = now - 60 * 60 * 1000;
   const systemChat = require(`${__hooks}/lib/system-chat.js`);
 
   // Announce unexpected disconnects (tab closed / lost connection) once the
-  // presence record is older than 60s, then delete that presence record.
+  // presence record is older than 180s, then delete that presence record.
   // This is separate from explicit Leave and avoids refresh-spam (a quick
   // refresh keeps the same presence record alive via heartbeats).
   const stalePresence = $app.findRecordsByFilter(

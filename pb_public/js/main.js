@@ -236,6 +236,7 @@ import {
   openExistingRoom,
   prepareRoomLink,
   restoreRoomEntryUi,
+  sendRoomPresence,
 } from './room.js';
 import { refreshRoomList, setJoinHandler } from './lobby.js';
 import { initFullscreen } from './fullscreen.js';
@@ -615,7 +616,12 @@ window.addEventListener('beforeunload', () => {
 });
 
 document.addEventListener('visibilitychange', () => {
-  if (!document.hidden) refreshRoomList();
+  if (document.hidden) return;
+  refreshRoomList();
+  // Phone lock/app-switch: send presence immediately so chat/people recover at once.
+  if (state.roomJoined && state.roomId && !state.isRoomHost) {
+    sendRoomPresence();
+  }
 });
 
 function renderIdentity() {

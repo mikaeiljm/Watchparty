@@ -175,8 +175,10 @@ The resolver currently supports Aparat page links only.
   their own join line.
 - Explicit leave (Leave button) announces immediately. Closing a tab or losing
   connection is announced by the cleanup cron after the presence record has been
-  stale for 60 seconds (detection/announcement takes about 1 to 2 minutes), then
-  that stale presence is removed. Refreshing within 60 seconds keeps the same
+  stale for 180 seconds (detection/announcement takes about 3 to 4 minutes), then
+  that stale presence is removed. The 180s threshold tolerates brief phone
+  lock/app-switch; clients also send a presence heartbeat immediately when the
+  tab becomes visible again. Refreshing within 180 seconds keeps the same
   presence alive and produces no join/leave spam.
 - A guest can send at most 5 messages per 10 seconds in a room. Extra messages
   return HTTP `429` with a clear English error, and the typed text stays in the
