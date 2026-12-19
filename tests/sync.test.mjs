@@ -48,6 +48,14 @@ function loadSync() {
     .replace("import { fetchRoomState, requestJson } from './api.js';", "const { fetchRoomState, requestJson } = globalThis.__m.api;")
     .replace("import { loadVideoUrl, waitForVideoMetadata } from './player.js';", "const { loadVideoUrl, waitForVideoMetadata } = globalThis.__m.player;")
     .replace("import { showRoomStatus } from './ui.js';", "const { showRoomStatus } = globalThis.__m.ui;")
+    .replace("import { noteRoomPlaybackState } from './stall-report.js';", "const noteRoomPlaybackState = globalThis.__m.noteRoomPlaybackState || (() => {});");
+
+  const unresolved = src.match(/^\s*import\s[^;]*from\s+['"][.][^'"]+['"];?/mg) || [];
+  if (unresolved.length) {
+    throw new Error(`Unstubbed static local imports in pb_public/js/sync.js (update tests/sync.test.mjs loader):\n${unresolved.join('\n')}`);
+  }
+
+  src = src
     .replace(/export function /g, 'function ')
     .replace(/export async function /g, 'async function ');
   src += `\nexport { observeServerClock, clearStaleHostStateGuard, expectedRoomPosition, applyRoomPlayback, applyRoomState, refreshRoomState, sendRoomCommand, beginHostHeartbeats };`;
