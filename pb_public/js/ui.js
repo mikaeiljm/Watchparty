@@ -1,11 +1,6 @@
 import * as dom from './dom.js';
 import { state } from './state.js';
 
-function activeRoomStatusElement() {
-  const inRoom = state.roomJoined && !state.roomEntryInProgress;
-  return inRoom ? dom.roomStatusLive : dom.roomStatusLobby;
-}
-
 export function updatePlayerPermissions() {
   const inRoom = state.roomJoined && !state.roomEntryInProgress;
   const guestInRoom = inRoom && !state.isRoomHost;

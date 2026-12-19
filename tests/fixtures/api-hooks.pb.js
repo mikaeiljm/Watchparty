@@ -52,6 +52,15 @@ routerAdd("POST", "/api/watchparty/test/room", (e) => {
   if (typeof body.waiting === "boolean") {
     room.set("waiting", body.waiting);
   }
+  if (typeof body.waitingForKind === "string") {
+    room.set("waitingForKind", body.waitingForKind);
+  }
+  if (typeof body.waitingForGuestId === "string") {
+    room.set("waitingForGuestId", body.waitingForGuestId);
+  }
+  if (typeof body.waitingForDisplayName === "string") {
+    room.set("waitingForDisplayName", body.waitingForDisplayName);
+  }
   if (typeof body.originalVideoUrl === "string") {
     room.set("originalVideoUrl", body.originalVideoUrl);
   }
@@ -92,6 +101,17 @@ routerAdd("GET", "/api/watchparty/test/stats", (e) => {
   return e.json(200, { rooms: rooms.length, presence: presence.length });
 });
 
+routerAdd("POST", "/api/watchparty/test/guest-cleanup", (e) => {
+  const jobs = $app.cron().jobs();
+  for (const job of jobs) {
+    if (job.id() === "watchparty-guest-cleanup") {
+      job.run();
+      return e.json(200, { ok: true });
+    }
+  }
+  return e.json(500, { error: "watchparty-guest-cleanup job not found." });
+});
+
 routerAdd("GET", "/api/watchparty/test/guest", (e) => {
   const guestNumber = Number(e.request.url.query().get("guestNumber") || "0");
   let record;
@@ -102,10 +122,28 @@ routerAdd("GET", "/api/watchparty/test/guest", (e) => {
   }
 
   return e.json(200, {
+    guestId: record.id,
     guestNumber: Number(record.get("guestNumber")),
     tokenHash: record.get("tokenHash") || "",
     displayName: record.get("displayName") || "",
+    lastSeenAt: Number(record.get("lastSeenAt")) || 0,
   });
+});
+
+routerAdd("POST", "/api/watchparty/test/guest", (e) => {
+  const body = e.requestInfo().body || {};
+  const guestNumber = Number(body.guestNumber || 0);
+  let record;
+  try {
+    record = $app.findFirstRecordByFilter("watch_guests", "guestNumber = {:guestNumber}", { guestNumber: guestNumber });
+  } catch (_error) {
+    return e.json(404, { error: "Guest not found." });
+  }
+  if (typeof body.lastSeenAt === "number" && isFinite(body.lastSeenAt)) {
+    record.set("lastSeenAt", body.lastSeenAt);
+  }
+  $app.save(record);
+  return e.json(200, { ok: true });
 });
 
 routerAdd("POST", "/api/watchparty/test/presence", (e) => {

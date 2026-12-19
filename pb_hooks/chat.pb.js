@@ -79,6 +79,18 @@ routerAdd("POST", "/api/watchparty/rooms/{roomId}/messages", (e) => {
   }
 
   const guestId = guest.id;
+
+  // Require an active presence record of that guest in the room to post.
+  try {
+    e.app.findFirstRecordByFilter(
+      "watch_room_presence",
+      "roomId = {:roomId} && guestId = {:guestId}",
+      { roomId: roomId, guestId: guestId },
+    );
+  } catch (_error) {
+    return e.json(403, { error: "Join the room before sending chat messages." });
+  }
+
   const guestNumber = Number(guest.get("guestNumber"));
   const storedName = typeof guest.get("displayName") === "string" ? guest.get("displayName").trim() : "";
   const senderName = storedName || ("Guest-" + guestNumber);

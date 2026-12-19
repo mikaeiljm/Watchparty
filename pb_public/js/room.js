@@ -34,7 +34,7 @@ import {
 import { refreshRoomList } from './lobby.js';
 import { handleChatRealtimeEvent, loadChatHistory, resetChatUi } from './chat.js';
 import { handlePeopleSystemEvent, refreshPeople, resetPeopleUi } from './people.js';
-import { noteRoomPlaybackState, resetStallReporter } from './stall-report.js';
+import { resetStallReporter } from './stall-report.js';
 
 let fallbackRoomOwnerId = '';
 

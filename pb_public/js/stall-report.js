@@ -7,7 +7,6 @@ import { refreshPeople } from './people.js';
 let stallTimer = undefined;
 let stalledReported = false;
 let readyReported = true;
-let lastRoomWasPlaying = false;
 let readyCheckTimer = undefined;
 let initialLoadArmed = false;
 
@@ -89,10 +88,8 @@ export function noteRoomPlaybackState(roomState) {
   // Arm stall reporting only after we've seen the initial room state/load context.
   // First load after joining: don't report until a playing state has been applied once and video is progressing.
   if (!initialLoadArmed && state.roomJoined) {
-    // arm when first non-null state arrives after join; but still suppress until playback actually started
     initialLoadArmed = true;
   }
-  lastRoomWasPlaying = playing;
   if (!playing) {
     clearStallTimer();
   }
@@ -106,7 +103,6 @@ export function resetStallReporter() {
   }
   stalledReported = false;
   readyReported = true;
-  lastRoomWasPlaying = false;
   initialLoadArmed = false;
 }
 

@@ -1,3 +1,20 @@
+function touchGuestSeen(app, guestRecord, now) {
+  if (!guestRecord) return;
+  const ts = typeof now === "number" ? now : Date.now();
+  const lastSeenAt = Number(guestRecord.get("lastSeenAt")) || 0;
+  // At most once per hour per guest.
+  if (ts - lastSeenAt < 60 * 60 * 1000) return;
+  try {
+    app.db().newQuery("UPDATE watch_guests SET lastSeenAt = {:now} WHERE id = {:id}").bind({
+      now: ts,
+      id: guestRecord.id,
+    }).execute();
+    guestRecord.set("lastSeenAt", ts);
+  } catch (_error) {
+    // Non-critical; next authenticated use can retry.
+  }
+}
+
 function guestDisplayName(app, guestId) {
   if (!guestId) return "Guest";
   try {
@@ -15,7 +32,9 @@ function resolveGuestByToken(app, guestToken) {
   if (!/^[A-Za-z0-9]{48}$/.test(token)) return null;
   try {
     const tokenHash = $security.sha256(token);
-    return app.findFirstRecordByFilter("watch_guests", "tokenHash = {:tokenHash}", { tokenHash: tokenHash });
+    const guest = app.findFirstRecordByFilter("watch_guests", "tokenHash = {:tokenHash}", { tokenHash: tokenHash });
+    touchGuestSeen(app, guest);
+    return guest;
   } catch (_error) {
     return null;
   }

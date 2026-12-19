@@ -138,19 +138,30 @@ routerAdd("GET", "/api/watchparty/rooms", (e) => {
     { lifetimeCutoff: lifetimeCutoff, activityCutoff: activityCutoff },
   );
   const hasMore = records.length > pageSize;
+  const page = records.slice(0, pageSize);
   const presenceCutoff = now - 30 * 1000;
-  const rooms = records.slice(0, pageSize).map((room) => ({
+
+  // One grouped query for all rooms on the page.
+  const countsByRoom = {};
+  if (page.length > 0) {
+    const ids = page.map((room) => String(room.id));
+    const placeholders = ids.map((_, i) => "{:id" + i + "}").join(",");
+    const params = { cutoff: presenceCutoff };
+    for (let i = 0; i < ids.length; i++) params["id" + i] = ids[i];
+    const rows = arrayOf(new DynamicModel({ roomId: "", c: 0 }));
+    e.app.db().newQuery(
+      "SELECT roomId, COUNT(*) as c FROM watch_room_presence WHERE lastSeenAt >= {:cutoff} AND roomId IN (" + placeholders + ") GROUP BY roomId"
+    ).bind(params).all(rows);
+    for (const row of rows) {
+      countsByRoom[String(row.roomId)] = Number(row.c) || 0;
+    }
+  }
+
+  const rooms = page.map((room) => ({
     roomId: room.id,
     roomName: room.get("roomName") || "",
     lastActivityAt: Number(room.get("last_activity_at")) || 0,
-    onlineParticipants: e.app.findRecordsByFilter(
-      "watch_room_presence",
-      "roomId = {:roomId} && lastSeenAt >= {:cutoff}",
-      "",
-      0,
-      0,
-      { roomId: room.id, cutoff: presenceCutoff },
-    ).length,
+    onlineParticipants: countsByRoom[room.id] || 0,
     passwordProtected: false,
   }));
 
@@ -230,7 +241,12 @@ routerAdd("POST", "/api/watchparty/rooms/{roomId}/wait-for-guest", (e) => {
   if (body.enabled && !has) next = ids.concat([guestId]);
   if (!body.enabled && has) next = ids.filter((id) => id !== guestId);
   const saved = wfg.saveWaitGuestIds(room, next);
-  e.app.save(room);
+  // Field-level update: do not overwrite concurrent host playback commands.
+  e.app.db().newQuery("UPDATE watch_rooms SET waitForGuestIds = {:v} WHERE id = {:id}").bind({
+    v: JSON.stringify(saved),
+    id: roomId,
+  }).execute();
+  room.set("waitForGuestIds", JSON.stringify(saved));
 
   // If host switched off a guest currently being waited for, release it.
   let released = false;
@@ -246,19 +262,17 @@ routerAdd("POST", "/api/watchparty/rooms/{roomId}/wait-for-guest", (e) => {
   if (released && room.getBool("waiting") && String(room.get("waitingForKind") || "") === "guest" && !wfg.hasAnyStalled(e.app, roomId)) {
     const shouldResume = wfg.wasPlayingBeforeGuestWait(e.app, roomId);
     wfg.clearStalledSet(e.app, roomId);
+    const now = Date.now();
+    e.app.db().newQuery(
+      "UPDATE watch_rooms SET waiting = false, waitingForKind = '', waitingForGuestId = '', waitingForDisplayName = '', playing = {:playing}, stateTimestamp = {:now}, last_activity_at = {:now} WHERE id = {:id}"
+    ).bind({ playing: shouldResume ? true : false, now: now, id: roomId }).execute();
     room.set("waiting", false);
     room.set("waitingForKind", "");
     room.set("waitingForGuestId", "");
     room.set("waitingForDisplayName", "");
-    if (shouldResume) {
-      // Resume only if it was playing before the stall.
-      room.set("playing", true);
-    } else {
-      room.set("playing", false);
-    }
-    room.set("stateTimestamp", Date.now());
-    room.set("last_activity_at", Date.now());
-    e.app.save(room);
+    room.set("playing", shouldResume ? true : false);
+    room.set("stateTimestamp", now);
+    room.set("last_activity_at", now);
     const roomStateLib = require(`${__hooks}/lib/room-state.js`);
     roomStateLib.broadcastRoomState(e.app, room, shouldResume ? "play" : "pause");
   }
@@ -336,6 +350,19 @@ routerAdd("POST", "/api/watchparty/rooms/{roomId}/stall", (e) => {
     const waitingFor = wfg.waitingForGuestPayload(e.app, roomId);
 
     // Pause at host position (authoritative room position). Keep position unchanged.
+    // Field-level update: do not overwrite concurrent host playback commands.
+    e.app.db().newQuery(
+      "UPDATE watch_rooms SET playing = {:playing}, waiting = {:waiting}, waitingForKind = {:kind}, waitingForGuestId = {:gid}, waitingForDisplayName = {:gname}, stateTimestamp = {:now}, last_activity_at = {:now} WHERE id = {:id}"
+    ).bind({
+      playing: false,
+      waiting: true,
+      kind: "guest",
+      gid: String(waitingFor.guestId || ""),
+      gname: String(waitingFor.displayName || "Guest"),
+      now: now,
+      id: roomId,
+    }).execute();
+
     room.set("playing", false);
     room.set("waiting", true);
     room.set("waitingForKind", "guest");
@@ -343,7 +370,6 @@ routerAdd("POST", "/api/watchparty/rooms/{roomId}/stall", (e) => {
     room.set("waitingForDisplayName", String(waitingFor.displayName || "Guest"));
     room.set("stateTimestamp", now);
     room.set("last_activity_at", now);
-    e.app.save(room);
 
     const roomStateLib = require(`${__hooks}/lib/room-state.js`);
     roomStateLib.broadcastRoomState(e.app, room, "wait");
@@ -371,18 +397,17 @@ routerAdd("POST", "/api/watchparty/rooms/{roomId}/stall", (e) => {
   if (!wfg.hasAnyStalled(e.app, roomId) && room.getBool("waiting") && String(room.get("waitingForKind") || "") === "guest") {
     const shouldResume = wfg.wasPlayingBeforeGuestWait(e.app, roomId);
     wfg.clearStalledSet(e.app, roomId);
+    // Field-level update: do not overwrite concurrent host playback commands.
+    e.app.db().newQuery(
+      "UPDATE watch_rooms SET waiting = false, waitingForKind = '', waitingForGuestId = '', waitingForDisplayName = '', playing = {:playing}, stateTimestamp = {:now}, last_activity_at = {:now} WHERE id = {:id}"
+    ).bind({ playing: shouldResume ? true : false, now: now, id: roomId }).execute();
     room.set("waiting", false);
     room.set("waitingForKind", "");
     room.set("waitingForGuestId", "");
     room.set("waitingForDisplayName", "");
-    if (shouldResume) {
-      room.set("playing", true);
-    } else {
-      room.set("playing", false);
-    }
+    room.set("playing", shouldResume ? true : false);
     room.set("stateTimestamp", now);
     room.set("last_activity_at", now);
-    e.app.save(room);
     const roomStateLib = require(`${__hooks}/lib/room-state.js`);
     roomStateLib.broadcastRoomState(e.app, room, shouldResume ? "play" : "pause");
     return e.json(200, { ok: true, selected: true, waiting: false, resumed: shouldResume });
@@ -391,11 +416,13 @@ routerAdd("POST", "/api/watchparty/rooms/{roomId}/stall", (e) => {
   // Still waiting for others: update waitingFor display.
   if (room.getBool("waiting") && String(room.get("waitingForKind") || "") === "guest" && wfg.hasAnyStalled(e.app, roomId)) {
     const waitingFor = wfg.waitingForGuestPayload(e.app, roomId);
+    e.app.db().newQuery(
+      "UPDATE watch_rooms SET waitingForGuestId = {:gid}, waitingForDisplayName = {:gname}, stateTimestamp = {:now}, last_activity_at = {:now} WHERE id = {:id}"
+    ).bind({ gid: String(waitingFor.guestId || ""), gname: String(waitingFor.displayName || "Guest"), now: now, id: roomId }).execute();
     room.set("waitingForGuestId", String(waitingFor.guestId || ""));
     room.set("waitingForDisplayName", String(waitingFor.displayName || "Guest"));
     room.set("stateTimestamp", now);
     room.set("last_activity_at", now);
-    e.app.save(room);
     const roomStateLib = require(`${__hooks}/lib/room-state.js`);
     roomStateLib.broadcastRoomState(e.app, room, "wait");
   }
@@ -463,8 +490,11 @@ routerAdd("POST", "/api/watchparty/rooms/{roomId}/presence", (e) => {
 
   const lastActivityAt = Number(room.get("last_activity_at")) || 0;
   if (now - lastActivityAt > 60 * 1000) {
-    room.set("last_activity_at", now);
-    e.app.save(room);
+    // Field-level update: do not overwrite concurrent host playback commands.
+    e.app.db().newQuery("UPDATE watch_rooms SET last_activity_at = {:now} WHERE id = {:id}").bind({
+      now: now,
+      id: roomId,
+    }).execute();
   }
 
   if (joined && guestId) {
@@ -514,25 +544,29 @@ routerAdd("POST", "/api/watchparty/rooms/{roomId}/leave", (e) => {
           const roomStateLib = require(`${__hooks}/lib/room-state.js`);
           const shouldResume = wfg.wasPlayingBeforeGuestWait(e.app, roomId);
           wfg.clearStalledSet(e.app, roomId);
+          const now = Date.now();
+          e.app.db().newQuery(
+            "UPDATE watch_rooms SET waiting = false, waitingForKind = '', waitingForGuestId = '', waitingForDisplayName = '', playing = {:playing}, stateTimestamp = {:now}, last_activity_at = {:now} WHERE id = {:id}"
+          ).bind({ playing: shouldResume ? true : false, now: now, id: roomId }).execute();
           room.set("waiting", false);
           room.set("waitingForKind", "");
           room.set("waitingForGuestId", "");
           room.set("waitingForDisplayName", "");
           room.set("playing", shouldResume ? true : false);
-          const now = Date.now();
           room.set("stateTimestamp", now);
           room.set("last_activity_at", now);
-          e.app.save(room);
           roomStateLib.broadcastRoomState(e.app, room, shouldResume ? "play" : "pause");
         } else if (room.getBool("waiting") && String(room.get("waitingForKind") || "") === "guest" && wfg.hasAnyStalled(e.app, roomId)) {
           const roomStateLib = require(`${__hooks}/lib/room-state.js`);
           const waitingFor = wfg.waitingForGuestPayload(e.app, roomId);
+          const now = Date.now();
+          e.app.db().newQuery(
+            "UPDATE watch_rooms SET waitingForGuestId = {:gid}, waitingForDisplayName = {:gname}, stateTimestamp = {:now}, last_activity_at = {:now} WHERE id = {:id}"
+          ).bind({ gid: String(waitingFor.guestId || ""), gname: String(waitingFor.displayName || "Guest"), now: now, id: roomId }).execute();
           room.set("waitingForGuestId", String(waitingFor.guestId || ""));
           room.set("waitingForDisplayName", String(waitingFor.displayName || "Guest"));
-          const now = Date.now();
           room.set("stateTimestamp", now);
           room.set("last_activity_at", now);
-          e.app.save(room);
           roomStateLib.broadcastRoomState(e.app, room, "wait");
         }
       }
@@ -575,6 +609,16 @@ routerAdd("POST", "/api/watchparty/rooms/{roomId}/delete", (e) => {
 
   // Remove all chat messages for the room in one SQL statement.
   e.app.db().newQuery("DELETE FROM watch_messages WHERE roomId = {:roomId}").bind({ roomId: roomId }).execute();
+
+  // Remove in-memory wait/stall keys for deleted room.
+  try {
+    const wfg = require(`${__hooks}/lib/wait-for-guests.js`);
+    wfg.clearRoomWaitState(e.app, roomId);
+    e.app.store().remove("watchparty-stallcounts:" + roomId);
+    e.app.store().remove("watchparty-sysevt:" + roomId);
+    e.app.store().remove("watchparty-wfgcfg:" + roomId);
+  } catch (_e) {}
+
   e.app.delete(room);
 
   return e.json(200, { ok: true });

@@ -840,6 +840,55 @@ test("assigns sequential guest numbers", async () => {
   assert.notEqual(second.guestToken, first.guestToken);
 });
 
+test("guest creation sets lastSeenAt and cleanup removes stale unseen guest without presence", async () => {
+  const guest = await createGuest();
+  const record = await getGuestRecord(guest.guestNumber);
+  assert.equal(record.status, 200, record.text);
+  assert.equal(typeof record.json.lastSeenAt, "number");
+  assert.ok(record.json.lastSeenAt > Date.now() - 60_000, "lastSeenAt should be recent");
+
+  // Make guest stale (31 days ago) and run daily cleanup.
+  const stale = await request("/api/watchparty/test/guest", {
+    method: "POST",
+    body: { guestNumber: guest.guestNumber, lastSeenAt: Date.now() - 31 * 24 * 60 * 60 * 1000 },
+  });
+  assert.equal(stale.status, 200, stale.text);
+
+  const cleanup = await request("/api/watchparty/test/guest-cleanup", { method: "POST" });
+  assert.equal(cleanup.status, 200, cleanup.text);
+
+  const after = await getGuestRecord(guest.guestNumber);
+  assert.equal(after.status, 404, after.text);
+});
+
+test("guest cleanup does not remove stale guest with active room presence", async () => {
+  let room;
+  try {
+    const guest = await createGuest();
+    room = await createRoom("guest-cleanup-presence", randomOwnerId());
+
+    const presence = await request(`/api/watchparty/rooms/${room.roomId}/presence`, {
+      method: "POST",
+      body: { participantId: "a".repeat(32), guestToken: guest.guestToken },
+    });
+    assert.equal(presence.status, 200, presence.text);
+
+    const stale = await request("/api/watchparty/test/guest", {
+      method: "POST",
+      body: { guestNumber: guest.guestNumber, lastSeenAt: Date.now() - 31 * 24 * 60 * 60 * 1000 },
+    });
+    assert.equal(stale.status, 200, stale.text);
+
+    const cleanup = await request("/api/watchparty/test/guest-cleanup", { method: "POST" });
+    assert.equal(cleanup.status, 200, cleanup.text);
+
+    const after = await getGuestRecord(guest.guestNumber);
+    assert.equal(after.status, 200, after.text);
+  } finally {
+    await cleanupRoom(room);
+  }
+});
+
 test("updates guest display name and restores the default when cleared", async () => {
   const guest = await createGuest();
 
@@ -1101,6 +1150,12 @@ async function createRoomAndGuest(ownerId = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa") 
   return { guest, room };
 }
 
+async function joinChatPresence(roomId, guestToken, participantId = randomOwnerId()) {
+  const response = await postPresence(roomId, participantId, guestToken);
+  assert.equal(response.status, 200, response.text);
+  return response;
+}
+
 async function postChat(roomId, guestToken, message, timelineKnown = false, positionSeconds = 0) {
   return request(`/api/watchparty/rooms/${encodeURIComponent(roomId)}/messages`, {
     method: "POST",
@@ -1124,6 +1179,7 @@ async function getGuestByToken(token) {
 
 test("chat rate limit allows 5 messages per 10 seconds per guest per room", async () => {
   const { guest, room } = await createRoomAndGuest("11111111111111111111111111111111");
+  await joinChatPresence(room.roomId, guest.guestToken, "11111111111111111111111111111111");
 
   for (let i = 0; i < 5; i++) {
     const response = await postChat(room.roomId, guest.guestToken, `hello ${i}`, false, 0);
@@ -1143,6 +1199,7 @@ test("chat rate limit allows 5 messages per 10 seconds per guest per room", asyn
 
   // A different guest in the same room is not blocked by the first guest's limit.
   const otherGuest = await createGuest();
+  await joinChatPresence(room.roomId, otherGuest.guestToken, "22222222222222222222222222222222");
   const other = await postChat(room.roomId, otherGuest.guestToken, "other guest", false, 0);
   assert.equal(other.status, 200, other.text);
 });
@@ -1658,6 +1715,54 @@ test("wait-for-guest: manual pause stays paused when guest becomes ready (was no
   }
 });
 
+test("chat posting requires an active room presence for that guest", async () => {
+  let room;
+  try {
+    const guest = await createGuest();
+    room = await createRoom("chat-presence-required", randomOwnerId());
+
+    const denied = await postChat(room.roomId, guest.guestToken, "hello", false, 0);
+    assert.equal(denied.status, 403, denied.text);
+    assert.match(denied.json.error, /Join the room/i);
+
+    await joinChatPresence(room.roomId, guest.guestToken, "dddddddddddddddddddddddddddddddd");
+    const ok = await postChat(room.roomId, guest.guestToken, "hello", false, 0);
+    assert.equal(ok.status, 200, ok.text);
+  } finally {
+    await cleanupRoom(room);
+  }
+});
+
+test("guest name rejects control/bidi/zero-width chars and duplicate active participant name in same room", async () => {
+  let room;
+  try {
+    const guestA = await createGuest();
+    const guestB = await createGuest();
+    room = await createRoom("name-validation", randomOwnerId());
+
+    await joinChatPresence(room.roomId, guestA.guestToken, "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee");
+    await joinChatPresence(room.roomId, guestB.guestToken, "ffffffffffffffffffffffffffffffff");
+
+    for (const bad of ["A\u200BName", "A\u200EName", "A\u202EName", "A\u2066Name", "Line\nBreak"]) {
+      const resp = await setGuestName(guestB.guestToken, bad);
+      assert.equal(resp.status, 400, `expected 400 for bad name: ${JSON.stringify(bad)} got ${resp.status} ${resp.text}`);
+      assert.match(resp.json.error, /control|bidirectional|zero-width/i);
+    }
+
+    const setA = await setGuestName(guestA.guestToken, "Alex");
+    assert.equal(setA.status, 200, setA.text);
+
+    const dup = await setGuestName(guestB.guestToken, "alex");
+    assert.equal(dup.status, 409, dup.text);
+    assert.match(dup.json.error, /already being used/i);
+
+    const ok = await setGuestName(guestB.guestToken, "Alex 2");
+    assert.equal(ok.status, 200, ok.text);
+  } finally {
+    await cleanupRoom(room);
+  }
+});
+
 test("system chat: rate limit drops events beyond 10 per minute per room", async () => {
   let room;
   let realtime;
@@ -1716,7 +1821,11 @@ test("chat keeps only the newest 400 messages per room", async () => {
   const room = await createRoom("Cap room", "22222222222222222222222222222222", false);
   // Use multiple guests to respect the 5-per-10s per-guest limit without sleeping.
   const guests = [];
-  for (let i = 0; i < 81; i++) guests.push(await createGuest());
+  for (let i = 0; i < 81; i++) {
+    const guest = await createGuest();
+    guests.push(guest);
+    await joinChatPresence(room.roomId, guest.guestToken, String(i).padStart(32, "b"));
+  }
 
   let n = 0;
   for (const guest of guests) {
