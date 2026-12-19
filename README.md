@@ -174,12 +174,20 @@ The resolver currently supports Aparat page links only.
   and not counted toward message limits). The joining participant does not see
   their own join line.
 - Explicit leave (Leave button) announces immediately. Closing a tab or losing
-  connection is announced by the cleanup cron after the presence record has been
-  stale for 180 seconds (detection/announcement takes about 3 to 4 minutes), then
-  that stale presence is removed. The 180s threshold tolerates brief phone
-  lock/app-switch; clients also send a presence heartbeat immediately when the
-  tab becomes visible again. Refreshing within 180 seconds keeps the same
-  presence alive and produces no join/leave spam.
+  connection without a report is announced by the cleanup cron after the presence
+  record has been stale for 180 seconds (detection/announcement takes about 3 to
+  4 minutes), then that stale presence is removed. The 180s threshold tolerates
+  brief phone lock/app-switch; clients also send a presence heartbeat immediately
+  when the tab becomes visible again. Refreshing within 180 seconds keeps the
+  same presence alive and produces no join/leave spam.
+- Connection notices: when a guest browser goes offline (or a request fails at
+  the network level, not an HTTP error status), it reports `connection-lost` as
+  soon as it can and `connection-restored` on recovery. Chat shows muted lines
+  like `Guest-2 lost connection` / `Guest-2 reconnected`; the People panel marks
+  that person as `Reconnecting` until the connection is back. If a report cannot
+  be delivered, the cleanup cron still detects the lost connection via stale
+  presence. Explicit leave and closed tabs keep the existing `left` line; the
+  reported and unreported paths never duplicate the same loss message.
 - A guest can send at most 5 messages per 10 seconds in a room. Extra messages
   return HTTP `429` with a clear English error, and the typed text stays in the
   input.

@@ -91,6 +91,8 @@ function renderSystemMessage(payload) {
   let text = `${displayName} updated their status`;
   if (payload.kind === 'joined') text = `${displayName} joined`;
   else if (payload.kind === 'left') text = `${displayName} left`;
+  else if (payload.kind === 'connection-lost') text = `${displayName} lost connection`;
+  else if (payload.kind === 'connection-restored') text = `${displayName} reconnected`;
   body.textContent = text;
 
   item.append(body);

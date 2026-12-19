@@ -464,8 +464,12 @@ routerAdd("POST", "/api/watchparty/rooms/{roomId}/presence", (e) => {
     isNew = true;
   }
 
+  const prevStatus = isNew ? "active" : systemChat.presenceConnectionStatus(presence);
   presence.set("lastSeenAt", now);
   if (guestId) presence.set("guestId", guestId);
+  // Any successful heartbeat means the participant is connected again.
+  presence.set("connectionStatus", "active");
+  if (isNew) presence.set("connectionStatus", "active");
   let joined = false;
   try {
     e.app.save(presence);
@@ -480,6 +484,7 @@ routerAdd("POST", "/api/watchparty/rooms/{roomId}/presence", (e) => {
       );
       presence.set("lastSeenAt", now);
       if (guestId) presence.set("guestId", guestId);
+      presence.set("connectionStatus", "active");
       e.app.save(presence);
       // Another request created the record first; do not emit a duplicate join.
       joined = false;
@@ -501,8 +506,83 @@ routerAdd("POST", "/api/watchparty/rooms/{roomId}/presence", (e) => {
     // Broadcast to everyone else; the joining client skips its own guestId locally.
     const displayName = systemChat.guestDisplayName(e.app, guestId);
     systemChat.emitSystemEvent(e.app, roomId, "joined", guestId, displayName, now);
+  } else if (!joined && prevStatus === "reconnecting" && guestId) {
+    // Presence already existed but was marked reconnecting (reported loss or stale disconnect detection).
+    const displayName = systemChat.guestDisplayName(e.app, guestId);
+    systemChat.emitSystemEvent(e.app, roomId, "connection-restored", guestId, displayName, now);
   }
 
+  return e.json(200, { ok: true, joined: joined });
+});
+
+routerAdd("POST", "/api/watchparty/rooms/{roomId}/connection", (e) => {
+  const roomId = e.request.pathValue("roomId");
+  let room;
+  try {
+    room = e.app.findRecordById("watch_rooms", roomId);
+  } catch (_error) {
+    return e.json(404, { error: "Room not found." });
+  }
+
+  const body = e.requestInfo().body || {};
+  const participantId = String(body.participantId || "");
+  if (!/^[a-f0-9]{32}$/i.test(participantId)) {
+    return e.json(400, { error: "A valid participant ID is required." });
+  }
+  const status = String(body.status || "");
+  if (status !== "lost" && status !== "restored") {
+    return e.json(400, { error: "A valid connection status is required." });
+  }
+
+  const systemChat = require(`${__hooks}/lib/system-chat.js`);
+  const guest = systemChat.resolveGuestByToken(e.app, body.guestToken);
+  if (!guest) {
+    return e.json(401, { error: "A valid guest token is required." });
+  }
+
+  let presence;
+  try {
+    presence = e.app.findFirstRecordByFilter(
+      "watch_room_presence",
+      "roomId = {:roomId} && participantId = {:participantId}",
+      { roomId: roomId, participantId: participantId },
+    );
+  } catch (_error) {
+    return e.json(403, { error: "A presence record in this room is required." });
+  }
+
+  const presenceGuestId = String(presence.get("guestId") || "");
+  if (!presenceGuestId || presenceGuestId !== guest.id) {
+    return e.json(403, { error: "This guest does not own this presence record." });
+  }
+
+  const now = Date.now();
+  const prevStatus = systemChat.presenceConnectionStatus(presence);
+  if (status === "lost") {
+    if (prevStatus === "reconnecting") {
+      return e.json(200, { ok: true, deduped: true });
+    }
+    presence.set("connectionStatus", "reconnecting");
+    presence.set("lastSeenAt", now);
+    e.app.save(presence);
+    const displayName = systemChat.guestDisplayName(e.app, guest.id);
+    systemChat.emitSystemEvent(e.app, roomId, "connection-lost", guest.id, displayName, now);
+    return e.json(200, { ok: true });
+  }
+
+  // restored
+  if (prevStatus !== "reconnecting") {
+    // Still touch presence; idempotent restore.
+    presence.set("connectionStatus", "active");
+    presence.set("lastSeenAt", now);
+    e.app.save(presence);
+    return e.json(200, { ok: true, deduped: true });
+  }
+  presence.set("connectionStatus", "active");
+  presence.set("lastSeenAt", now);
+  e.app.save(presence);
+  const displayName = systemChat.guestDisplayName(e.app, guest.id);
+  systemChat.emitSystemEvent(e.app, roomId, "connection-restored", guest.id, displayName, now);
   return e.json(200, { ok: true });
 });
 

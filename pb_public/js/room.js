@@ -78,7 +78,7 @@ function showExistingRoomAction(roomId) {
   roomLimitAction.hidden = false;
 }
 
-function getRoomParticipantId() {
+export function getRoomParticipantId() {
   let participantId = '';
   try {
     participantId = sessionStorage.getItem('watch-party-participant-id') || '';

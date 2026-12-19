@@ -1874,3 +1874,133 @@ test("chat keeps only the newest 400 messages per room", async () => {
   assert.equal(messages.json.messages[49].message, "msg-404");
   assert.deepEqual(messages.json.messages.slice(0, 3).map((m) => m.message), ["msg-355", "msg-356", "msg-357"]);
 });
+
+async function postConnection(roomId, participantId, guestToken, status) {
+  return request(`/api/watchparty/rooms/${encodeURIComponent(roomId)}/connection`, {
+    method: "POST",
+    body: { participantId, guestToken, status },
+  });
+}
+
+test("connection notices: lost then restored are realtime-only and update people status", async () => {
+  let room;
+  let realtime;
+  try {
+    const guest = await createGuest();
+    room = await createRoom("connection-notice-test");
+    const participantId = "ccccddddccccddddccccddddccccdddd";
+    realtime = await openRealtime();
+    await subscribeRoom(realtime, room.roomId);
+    const joined = await postPresence(room.roomId, participantId, guest.guestToken);
+    assert.equal(joined.status, 200, joined.text);
+    await realtime.waitFor((message) => {
+      if (message.event !== `watchparty-room-${room.roomId}`) return false;
+      const p = JSON.parse(message.data);
+      return p.type === "system" && p.kind === "joined";
+    });
+
+    const lost = await postConnection(room.roomId, participantId, guest.guestToken, "lost");
+    assert.equal(lost.status, 200, lost.text);
+    const lostEvent = await realtime.waitFor((message) => {
+      if (message.event !== `watchparty-room-${room.roomId}`) return false;
+      const p = JSON.parse(message.data);
+      return p.type === "system" && p.kind === "connection-lost" && p.guestId === guest.guestId;
+    });
+    assert.equal(JSON.parse(lostEvent.data).displayName, guest.displayName);
+
+    const peopleLost = await request(`/api/watchparty/rooms/${encodeURIComponent(room.roomId)}/people`);
+    assert.equal(peopleLost.status, 200, peopleLost.text);
+    const personLost = peopleLost.json.people.find((p) => p.guestId === guest.guestId);
+    assert.equal(personLost?.connectionStatus, "reconnecting");
+
+    const duplicateLost = await postConnection(room.roomId, participantId, guest.guestToken, "lost");
+    assert.equal(duplicateLost.json.deduped, true, "duplicate lost report should not emit another event");
+
+    const restored = await postConnection(room.roomId, participantId, guest.guestToken, "restored");
+    assert.equal(restored.status, 200, restored.text);
+    const restoredEvent = await realtime.waitFor((message) => {
+      if (message.event !== `watchparty-room-${room.roomId}`) return false;
+      const p = JSON.parse(message.data);
+      return p.type === "system" && p.kind === "connection-restored" && p.guestId === guest.guestId;
+    });
+    assert.equal(JSON.parse(restoredEvent.data).displayName, guest.displayName);
+
+    const peopleRestored = await request(`/api/watchparty/rooms/${encodeURIComponent(room.roomId)}/people`);
+    assert.equal(peopleRestored.status, 200, peopleRestored.text);
+    const personRestored = peopleRestored.json.people.find((p) => p.guestId === guest.guestId);
+    assert.equal(personRestored?.connectionStatus, "active");
+
+    const history = await request(`/api/watchparty/rooms/${encodeURIComponent(room.roomId)}/messages`);
+    assert.equal(history.status, 200, history.text);
+    assert.deepEqual(history.json.messages, []);
+  } finally {
+    if (realtime) await realtime.close();
+    await cleanupRoom(room);
+  }
+});
+
+test("connection notices: lost then explicit leave emits one left and no restored", async () => {
+  let room;
+  let realtime;
+  try {
+    const guest = await createGuest();
+    room = await createRoom("connection-leave-test");
+    const participantId = "eeeeffffeeeeffffeeeeffffeeeeffff";
+    realtime = await openRealtime();
+    await subscribeRoom(realtime, room.roomId);
+    await postPresence(room.roomId, participantId, guest.guestToken);
+    await realtime.waitFor((message) => {
+      if (message.event !== `watchparty-room-${room.roomId}`) return false;
+      return JSON.parse(message.data).kind === "joined";
+    });
+
+    await postConnection(room.roomId, participantId, guest.guestToken, "lost");
+    await realtime.waitFor((message) => {
+      if (message.event !== `watchparty-room-${room.roomId}`) return false;
+      return JSON.parse(message.data).kind === "connection-lost";
+    });
+
+    const left = await request(`/api/watchparty/rooms/${encodeURIComponent(room.roomId)}/leave`, {
+      method: "POST",
+      body: { participantId },
+    });
+    assert.equal(left.status, 200, left.text);
+    await realtime.waitFor((message) => {
+      if (message.event !== `watchparty-room-${room.roomId}`) return false;
+      return JSON.parse(message.data).kind === "left" && JSON.parse(message.data).guestId === guest.guestId;
+    });
+
+    // No restored event after an explicit leave / removed presence.
+    const restored = await postConnection(room.roomId, participantId, guest.guestToken, "restored");
+    assert.equal(restored.status, 403, restored.text);
+
+    const people = await request(`/api/watchparty/rooms/${encodeURIComponent(room.roomId)}/people`);
+    assert.equal(people.status, 200, people.text);
+    assert.equal(people.json.people.some((p) => p.guestId === guest.guestId), false);
+  } finally {
+    if (realtime) await realtime.close();
+    await cleanupRoom(room);
+  }
+});
+
+test("connection notices: unauthorized report is rejected", async () => {
+  let room;
+  try {
+    const guest = await createGuest();
+    room = await createRoom("connection-unauthorized-test");
+    const participantId = "aaaa1111bbbb2222cccc3333dddd4444";
+    await postPresence(room.roomId, participantId, guest.guestToken);
+
+    const noToken = await postConnection(room.roomId, participantId, "", "lost");
+    assert.equal(noToken.status, 401, noToken.text);
+
+    const otherGuest = await createGuest();
+    const wrongGuest = await postConnection(room.roomId, participantId, otherGuest.guestToken, "lost");
+    assert.equal(wrongGuest.status, 403, wrongGuest.text);
+
+    const otherPresence = await postConnection(room.roomId, "11111111222233334444555566667777", guest.guestToken, "lost");
+    assert.equal(otherPresence.status, 403, otherPresence.text);
+  } finally {
+    await cleanupRoom(room);
+  }
+});

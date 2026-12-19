@@ -73,6 +73,15 @@ function allowSystemEvent(app, roomId, now) {
   return true;
 }
 
+function presenceConnectionStatus(presence) {
+  try {
+    const v = String(presence.get("connectionStatus") || "");
+    return v === "reconnecting" ? "reconnecting" : "active";
+  } catch (_error) {
+    return "active";
+  }
+}
+
 function broadcastSystemEvent(app, roomId, payload) {
   const topic = "watchparty-room-" + roomId;
   const message = new SubscriptionMessage({
@@ -99,4 +108,5 @@ module.exports = {
   resolveGuestByToken: resolveGuestByToken,
   buildSystemEvent: buildSystemEvent,
   emitSystemEvent: emitSystemEvent,
+  presenceConnectionStatus: presenceConnectionStatus,
 };

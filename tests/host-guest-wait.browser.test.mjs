@@ -37,6 +37,7 @@ function makeStubs() {
       export async function fetchRoomState() {
         return { state: {}, requestStarted: Date.now(), receivedAt: Date.now() };
       }
+      export function setConnectionReporter() {}
     `,
     '/js/ui.js': `
       export function showRoomStatus(message) { globalThis.__statuses.push(String(message)); }
@@ -63,6 +64,8 @@ function makeStubs() {
       export const openExistingRoom = () => {};
       export const prepareRoomLink = () => {};
       export const restoreRoomEntryUi = () => {};
+      export const sendRoomPresence = async () => {};
+      export const getRoomParticipantId = () => 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
     `,
     '/js/lobby.js': `
       export const refreshRoomList = () => {};
@@ -86,6 +89,9 @@ function makeStubs() {
       export const initStallReporter = () => {};
       export const resetStallReporter = () => {};
       export const noteRoomPlaybackState = () => {};
+    `,
+    '/js/connection-report.js': `
+      export const initConnectionReporter = () => {};
     `,
   };
 }

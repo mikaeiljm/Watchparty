@@ -32,6 +32,7 @@ function normalizePeople(items) {
     normalized.push({
       guestId,
       displayName: typeof item?.displayName === 'string' && item.displayName.trim() ? item.displayName : 'Guest',
+      connectionStatus: item?.connectionStatus === 'reconnecting' ? 'reconnecting' : 'active',
       waitForGuest: item?.waitForGuest === true,
       stallCount10m: Number.isFinite(Number(item?.stallCount10m)) ? Math.max(0, Number(item.stallCount10m)) : 0,
       stalled: item?.stalled === true,
@@ -87,6 +88,13 @@ function buildPersonItem(person) {
     you.className = 'people-badge people-badge-you';
     you.textContent = 'You';
     badges.append(you);
+  }
+
+  if (person.connectionStatus === 'reconnecting') {
+    const reconnecting = document.createElement('span');
+    reconnecting.className = 'people-badge people-badge-reconnecting';
+    reconnecting.textContent = 'Reconnecting';
+    badges.append(reconnecting);
   }
 
   if (person.stalled) {
@@ -230,6 +238,17 @@ export function handlePeopleSystemEvent(payload) {
       renderPeople();
     } else {
       // If we somehow missed the join, refresh for consistency.
+      void refreshPeople(state.roomId);
+    }
+    return;
+  }
+
+  if ((payload.kind === 'connection-lost' || payload.kind === 'connection-restored') && guestId) {
+    const existing = state.roomPeople.find((p) => p.guestId === guestId);
+    if (existing) {
+      existing.connectionStatus = payload.kind === 'connection-lost' ? 'reconnecting' : 'active';
+      renderPeople();
+    } else {
       void refreshPeople(state.roomId);
     }
     return;

@@ -25,6 +25,15 @@ cronAdd("watchparty-cleanup", "* * * * *", () => {
     const roomId = String(presence.get("roomId") || "");
     if (guestId && roomId) {
       const displayName = systemChat.guestDisplayName($app, guestId);
+      const prevStatus = systemChat.presenceConnectionStatus(presence);
+      // Client-reported loss (reconnecting) still ends as left when presence
+      // ages out: closed tabs / deliberate leaves keep the existing left event.
+      // When no report was possible, announce the loss and then the final left;
+      // deduplication at the client prevents contradictory messages for the
+      // same participant transition.
+      if (prevStatus !== "reconnecting") {
+        systemChat.emitSystemEvent($app, roomId, "connection-lost", guestId, displayName, now);
+      }
       systemChat.emitSystemEvent($app, roomId, "left", guestId, displayName, now);
     }
     $app.delete(presence);

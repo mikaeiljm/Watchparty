@@ -29,6 +29,7 @@ import { showRoomStatus, showStatus } from './ui.js';
 import { identity, initIdentity, updateIdentityName } from './identity.js';
 import { describeMediaError, loadVideoUrl } from './player.js';
 import { applyRoomPlayback, sendRoomCommand, setHostConnectivityController } from './sync.js';
+import { initConnectionReporter } from './connection-report.js';
 
 const HOST_WAIT_DELAY_MS = 1500;
 const HOST_WAIT_RECOVERY_MS = 30000;
@@ -358,6 +359,7 @@ const fullscreenResizeObserver = initFullscreen();
 initChat();
 initPeoplePanel();
 initStallReporter();
+initConnectionReporter();
 
 deleteRoomButton.addEventListener('click', deleteRoom);
 function joinPendingRoom() {

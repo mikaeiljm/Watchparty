@@ -51,6 +51,7 @@ img, video { max-width: 100%; }
 .people-badge-you { color: #cfe1ff; background: #182843; border: 1px solid #35507a; }
 .people-badge-buffering { color: #ffd0c9; background: #3a1a18; border: 1px solid #7a3a35; }
 .people-badge-waiting { color: #d7f5d7; background: #17311a; border: 1px solid #35633b; }
+.people-badge-reconnecting { color: #ffe0b8; background: #3a2a16; border: 1px solid #7a5a2f; }
 .people-stalls { color: #9ea8c2; font-size: 12px; }
 .people-wait-toggle { display: inline-flex; align-items: center; gap: 8px; margin-left: auto; color: #d9dfee; font-size: 12px; cursor: pointer; user-select: none; }
 .people-wait-toggle input { width: 18px; height: 18px; margin: 0; accent-color: #5f86ff; }

@@ -71,16 +71,17 @@ System chat events are **not stored** in `watch_messages`, do not count toward t
 Payload shape (generic/extensible):
 
 - `type`: `"system"`
-- `kind`: `"joined" | "left" | "name-changed"` (future kinds may be added, e.g. `"connection-lost"`)
+- `kind`: `"joined" | "left" | "name-changed" | "connection-lost" | "connection-restored"` (clients must tolerate future kinds)
 - `guestId`: guest identity id (server-resolved)
 - `displayName`: server-resolved display name at the time of the event
 - `at`: server timestamp (ms)
 - `roomId`: room id
 
 Current producers:
-- `POST /api/watchparty/rooms/{roomId}/presence`: emits `joined` only when a presence record is created for the first time (not on refresh/heartbeat updates).
+- `POST /api/watchparty/rooms/{roomId}/presence`: emits `joined` only when a presence record is created for the first time (not on refresh/heartbeat updates). A heartbeat that returns an existing presence previously marked `reconnecting` emits `connection-restored`.
 - `POST /api/watchparty/rooms/{roomId}/leave`: emits `left` when an explicit leave removes an existing presence record.
-- `watchparty-cleanup` cron: emits `left` for stale/disconnected presence records older than 180s before deleting them.
+- `watchparty-cleanup` cron: emits `connection-lost` and then `left` for stale/disconnected presence records older than 180s before deleting them (if the client had already reported the loss, only `left` is emitted, so the two flows never duplicate the loss line).
+- `POST /api/watchparty/rooms/{roomId}/connection`: guest-token report with `{ participantId, status: "lost" | "restored" }`; requires a valid guest token and a presence for that guest in the room. Emits `connection-lost` / `connection-restored` and marks presence `reconnecting` / `active`. Duplicate reports are deduped (no duplicate system line).
 - `POST /api/watchparty/guests/name`: emits `name-changed` to active rooms where that guest has a presence record (used to refresh the people panel; no chat line is rendered).
 
 Constraints:
@@ -92,14 +93,14 @@ Constraints:
 
 - `GET /api/watchparty/rooms/{roomId}/people` returns the current non-stale room participants.
 - A participant is included only when their presence `lastSeenAt` is within the last 30 seconds (same freshness window as room online counts).
-- Response shape: `{ roomId, hostGuestId, waitForGuestIds, people: [{ guestId, displayName, waitForGuest, stallCount10m, stalled }] }`.
+- Response shape: `{ roomId, hostGuestId, waitForGuestIds, people: [{ guestId, displayName, connectionStatus, waitForGuest, stallCount10m, stalled }] }`.
 - `hostGuestId` is the room creator's guest identity id when known (set at room creation when a guest token was provided); clients use it to show the "Host" label.
 - `waitForGuestIds` is the per-room host-selected guestId list (persisted in `watch_rooms` as JSON text). Only guestIds are stored.
-- Per person: `waitForGuest` is whether the host selected that guest; `stallCount10m` is the number of accepted stall reports in the last 10 minutes (server app-store counter, bounded, reset on restart); `stalled` is true while that guest is in the current guest-wait stalled set.
+- Per person: `connectionStatus` is `"active"` or `"reconnecting"` (from presence state); `waitForGuest` is whether the host selected that guest; `stallCount10m` is the number of accepted stall reports in the last 10 minutes (server app-store counter, bounded, reset on restart); `stalled` is true while that guest is in the current guest-wait stalled set.
 - Only safe people fields are returned. **Never** return tokens, participantIds, owner/client IP hashes, or host tokens.
 - Display names are resolved on the server from `watch_guests`; participants without a guest identity are shown as `"Guest"`.
-- The client fetches the list on room join and on realtime reconnect, and updates it from existing realtime `joined`/`left` (and `name-changed`) system events. No periodic polling.
-- The list follows the same join/leave detection as presence/chat: explicit leave is immediate; closed-tab/lost-connection removal is announced/removed by cleanup after ~1-2 minutes.
+- The client fetches the list on room join and on realtime reconnect, and updates it from realtime `joined`/`left`, `connection-lost`/`connection-restored`, and `name-changed` system events. No periodic polling.
+- The list follows the same join/leave detection as presence/chat: explicit leave is immediate; closed-tab/lost-connection removal is announced/removed by cleanup after ~3-4 minutes. A reported/unreported connection loss marks the participant as `reconnecting` (shown as “Reconnecting”) until a heartbeat or restore report clears it; an explicit leave removes the participant.
 
 ## Wait-for-this-guest (current, part 2)
 
@@ -124,6 +125,6 @@ Constraints:
 - Keep playback state and chat system events separate (chat is informational; room state remains authoritative for sync).
 
 ### (c) Disconnect-vs-leave notice
-- Distinguish intentional leave (`POST /rooms/{id}/leave`, presence removed) from unexpected disconnect/stale presence (presence record ages out / heartbeat timeout without leave).
-- When waiting is caused by unexpected disconnect, include/derive participant identity in `waitingFor` and show a notice naming who the room is waiting for.
-- Do not treat an explicit leave the same as a connection loss.
+- Intentional leave (`POST /rooms/{id}/leave`) removes presence and emits `left` only. Closed tabs / unreported disconnects age out in the cleanup cron and emit `connection-lost` followed by `left`. Client-reported losses emit `connection-lost` immediately and `connection-restored` on recovery; a later stale/leave cleanup emits only `left`, avoiding duplicate or contradictory lines for the same participant.
+- A guest client reports `lost` on browser `offline` and on transport-level request failures (not HTTP error statuses), and `restored` when the browser comes back online or the next request succeeds. If the report cannot be delivered, cleanup still detects stale presence.
+- System events for connection notices use the same generic payload, rate limit, and realtime-only storage rules as other system chat kinds. Names are always resolved on the server; reports require a valid guest token with presence in the room and never send a name.

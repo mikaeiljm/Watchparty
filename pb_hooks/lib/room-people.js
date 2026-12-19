@@ -63,9 +63,16 @@ function listRoomPeople(app, roomId, now, room) {
     const countEntries = Array.isArray(stallCounts[guestId]) ? stallCounts[guestId] : [];
     const stallCount10m = countEntries.filter((ts) => typeof ts === "number" && ts >= t - 10 * 60 * 1000).length;
 
+    let connectionStatus = "active";
+    try {
+      const v = String(record.get("connectionStatus") || "");
+      if (v === "reconnecting") connectionStatus = "reconnecting";
+    } catch (_error) {}
+
     people.push({
       guestId: guestId,
       displayName: displayName,
+      connectionStatus: connectionStatus,
       waitForGuest: guestId ? waitIds.indexOf(guestId) !== -1 : false,
       stallCount10m: stallCount10m,
       stalled: guestId ? !!stalled[guestId] : false,
