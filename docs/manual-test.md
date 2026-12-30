@@ -70,4 +70,12 @@ can play locally.
    - Test a `.srt` with Persian/RTL text and a 404 or CORS-blocked URL; confirm
      readable cues on desktop, Android, and fullscreen without covering controls,
      and a short English error while the video keeps playing.
-   - Change the video URL and confirm the subtitle field clears on both windows.
+   - As host, use **Upload subtitles** with a local `.srt`, `.vtt`, or `.zip`
+     (pick an entry from the ZIP). Confirm cues appear on both host and guest
+     without setting the URL, playback does not pause or jump, and a `.rar` file
+     shows an unsupported-format message.
+   - Confirm **-0.5s** / **+0.5s** shift cues for one browser only, are
+     remembered after refresh, and reset when the subtitle changes. Confirm
+     **Subtitles: Off / On** also works inside fullscreen with auto-hiding controls.
+   - Change the video URL and confirm both the subtitle field and uploaded
+     subtitles clear on host and guest.

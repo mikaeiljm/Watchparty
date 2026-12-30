@@ -147,6 +147,7 @@ cronAdd("watchparty-cleanup", "* * * * *", () => {
       $app.store().remove("watchparty-stallcounts:" + room.id);
       $app.store().remove("watchparty-sysevt:" + room.id);
       $app.store().remove("watchparty-wfgcfg:" + room.id);
+      $app.store().remove("watchparty-subtitlevtt:" + room.id);
     } catch (_e) {}
 
     $app.delete(room);

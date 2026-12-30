@@ -698,11 +698,38 @@ routerAdd("POST", "/api/watchparty/rooms/{roomId}/delete", (e) => {
     e.app.store().remove("watchparty-stallcounts:" + roomId);
     e.app.store().remove("watchparty-sysevt:" + roomId);
     e.app.store().remove("watchparty-wfgcfg:" + roomId);
+    e.app.store().remove("watchparty-subtitlevtt:" + roomId);
   } catch (_e) {}
 
   e.app.delete(room);
 
   return e.json(200, { ok: true });
+});
+
+routerAdd("GET", "/api/watchparty/rooms/{roomId}/subtitle.vtt", (e) => {
+  const roomId = e.request.pathValue("roomId");
+  let room;
+  try {
+    room = e.app.findRecordById("watch_rooms", roomId);
+  } catch (_error) {
+    return e.json(404, { error: "Room not found." });
+  }
+
+  const vtt = String(room.get("subtitleVtt") || "");
+  if (!vtt) return e.json(404, { error: "No uploaded subtitles for this room." });
+
+  const version = Number(room.get("subtitleVersion")) || 0;
+  const etag = '"subtitle-' + roomId + '-' + version + '"';
+  e.response.header().set("Content-Type", "text/vtt; charset=utf-8");
+  e.response.header().set("ETag", etag);
+  e.response.header().set("Cache-Control", "public, max-age=31536000, immutable");
+  e.response.header().set("X-Content-Type-Options", "nosniff");
+  if (e.request.header.get("If-None-Match") === etag) {
+    e.response.writeHeader(304);
+    return;
+  }
+  e.response.writeHeader(200);
+  e.response.write(vtt);
 });
 
 routerAdd("GET", "/api/watchparty/rooms/{roomId}", (e) => {
@@ -791,16 +818,57 @@ routerAdd("POST", "/api/watchparty/rooms/{roomId}/command", (e) => {
     room.set("waitingForDisplayName", String(displayName || ""));
   }
 
-  if (action === "setSubtitle") {
+  if (action === "setSubtitle" || action === "setUploadedSubtitle") {
     // Subtitle changes are metadata only: never touch playback fields or stateTimestamp,
     // so setting/clearing subtitles cannot pause or desync the room.
     const subtitleLib = require(`${__hooks}/lib/subtitle-url.js`);
-    const validated = subtitleLib.validateSubtitleUrl(body.subtitleUrl);
-    if (!validated.ok) return e.json(400, { error: validated.error });
+    let subtitleUrl = "";
+    let subtitleVtt = "";
+
+    if (action === "setUploadedSubtitle") {
+      // An empty or omitted subtitleVtt clears uploaded subtitles.
+      const rawVtt = body.subtitleVtt === undefined || body.subtitleVtt === null
+        ? ""
+        : body.subtitleVtt;
+      if (rawVtt !== "") {
+        const validated = subtitleLib.validateUploadedVtt(rawVtt);
+        if (!validated.ok) return e.json(400, { error: validated.error });
+        subtitleVtt = validated.vtt;
+      }
+    } else {
+      const validated = subtitleLib.validateSubtitleUrl(body.subtitleUrl);
+      if (!validated.ok) return e.json(400, { error: validated.error });
+      subtitleUrl = validated.url;
+    }
+
+    if (action === "setUploadedSubtitle") {
+      // Rate limit accepted uploaded subtitle changes: 5/min/room (set or clear).
+      const rlKey = "watchparty-subtitlevtt:" + roomId;
+      let entry = null;
+      try { entry = e.app.store().get(rlKey); } catch (_error) { entry = null; }
+      if (!entry || typeof entry.windowStart !== "number" || now - entry.windowStart >= 60000) {
+        entry = { windowStart: now, count: 0 };
+      }
+      if (entry.count >= 5) {
+        e.app.store().set(rlKey, entry);
+        return e.json(429, { error: "Too many subtitle changes. Please wait a moment." });
+      }
+      entry.count += 1;
+      e.app.store().set(rlKey, entry);
+    }
+
+    const nextVersion = (Number(room.get("subtitleVersion")) || 0) + 1;
+    if (subtitleVtt) {
+      subtitleUrl = "/api/watchparty/rooms/" + roomId + "/subtitle.vtt?v=" + nextVersion;
+    }
     e.app.db().newQuery(
-      "UPDATE watch_rooms SET subtitleUrl = {:v}, last_activity_at = {:now} WHERE id = {:id}"
-    ).bind({ v: validated.url, now: now, id: roomId }).execute();
-    room.set("subtitleUrl", validated.url);
+      "UPDATE watch_rooms SET subtitleUrl = {:url}, subtitleVtt = {:vtt}, subtitleVersion = {:ver}, last_activity_at = {:now} WHERE id = {:id}"
+    ).bind({ url: subtitleUrl, vtt: subtitleVtt, ver: nextVersion, now: now, id: roomId }).execute();
+    // Keep only metadata on the in-memory record used for state/broadcast;
+    // never put subtitle text into room state or realtime broadcasts.
+    room.set("subtitleVtt", "");
+    room.set("subtitleVersion", nextVersion);
+    room.set("subtitleUrl", subtitleUrl);
     return e.json(200, broadcastState(room, action));
   }
 
@@ -815,8 +883,10 @@ routerAdd("POST", "/api/watchparty/rooms/{roomId}/command", (e) => {
       return e.json(400, { error: "Video position and playing state are required." });
     }
     room.set("originalVideoUrl", originalVideoUrl);
-    // Subtitles belong to the current video; changing the video clears them.
+    // Subtitles belong to the current video; changing the video clears both sources.
     room.set("subtitleUrl", "");
+    room.set("subtitleVtt", "");
+    room.set("subtitleVersion", (Number(room.get("subtitleVersion")) || 0) + 1);
     room.set("position", body.position);
     room.set("playing", body.playing);
     setWaitingFields(false);

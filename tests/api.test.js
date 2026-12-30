@@ -88,6 +88,7 @@ async function request(pathname, { method = "GET", body, headers = {} } = {}) {
   return {
     status: response.status,
     contentType: response.headers.get("content-type") || "",
+    headers: response.headers,
     json,
     text,
   };
@@ -2077,6 +2078,219 @@ test("subtitles: setSubtitle validates URL, broadcasts payload field, and leaves
     assert.equal(afterVideoChange.json.subtitleUrl, "");
   } finally {
     if (realtime) await realtime.close();
+    await cleanupRoom(room);
+  }
+});
+
+const VALID_VTT = [
+  "WEBVTT",
+  "",
+  "00:00:01.000 --> 00:00:03.000",
+  "SECRET_UPLOADED_CUE_TEXT",
+  "",
+  "00:00:04.000 --> 00:00:06.000",
+  "سلام دنيا",
+].join("\n") + "\n";
+
+test("subtitles: uploaded WebVTT validates, serves with ETag, stays out of state, and clears on setVideo", async () => {
+  let room;
+  let realtime;
+  try {
+    room = await createRoom("upload-subtitle-test");
+    realtime = await openRealtime();
+    await subscribeRoom(realtime, room.roomId);
+
+    const video = await setVideo(room.roomId, room.hostToken);
+    assert.equal(video.subtitleUrl, "");
+    const played = await sendCommand(room.roomId, room.hostToken, "play", { position: 12 });
+    assert.equal(played.status, 200, played.text);
+    const stateTimestamp = played.json.stateTimestamp;
+
+    const missingVtt = await request(`/api/watchparty/rooms/${room.roomId}/subtitle.vtt`);
+    assert.equal(missingVtt.status, 404, missingVtt.text);
+
+    const unauthorized = await sendCommand(room.roomId, "wrong-token", "setUploadedSubtitle", {
+      subtitleVtt: VALID_VTT,
+    });
+    assert.equal(unauthorized.status, 403, unauthorized.text);
+
+    const invalidCases = [
+      [12345, /Upload a valid WebVTT/],
+      ["1\n00:00:01,000 --> 00:00:02,000\nHello\n", /must start with WEBVTT/],
+      ["WEBVTT\n\n00:00:01.000 --> bad\nHello\n", /invalid cue timing/],
+      ["WEBVTT\n\nHeader only\n", /at least one cue/],
+      ["WEBVTT\n\n" + "00:00:01.000 --> 00:00:02.000\nHi\n".repeat(5001), /5000 cues or fewer/],
+      ["WEBVTT\n\n00:00:01.000 --> 00:00:02.000\n" + "a".repeat(500 * 1024), /500 KB or smaller/],
+    ];
+    for (const [value, message] of invalidCases) {
+      const rejected = await sendCommand(room.roomId, room.hostToken, "setUploadedSubtitle", { subtitleVtt: value });
+      assert.equal(rejected.status, 400, `${String(value).slice(0, 40)}: ${rejected.text}`);
+      assert.match(rejected.json.error, message);
+    }
+
+    const uploaded = await sendCommand(room.roomId, room.hostToken, "setUploadedSubtitle", {
+      subtitleVtt: VALID_VTT,
+    });
+    assert.equal(uploaded.status, 200, uploaded.text);
+    const expectedUrl = `/api/watchparty/rooms/${room.roomId}/subtitle.vtt?v=2`;
+    assert.equal(uploaded.json.action, "setUploadedSubtitle");
+    assert.equal(uploaded.json.subtitleUrl, expectedUrl);
+    assert.equal(uploaded.json.playing, true);
+    assert.equal(uploaded.json.position, 12);
+    assert.equal(uploaded.json.stateTimestamp, stateTimestamp);
+    // Subtitle text must never be part of room state or realtime broadcasts.
+    assert.equal(uploaded.text.includes("SECRET_UPLOADED_CUE_TEXT"), false);
+    assert.equal("subtitleVtt" in uploaded.json, false);
+
+    const broadcast = await realtime.waitFor((message) => {
+      if (message.event !== `watchparty-room-${room.roomId}`) return false;
+      const payload = JSON.parse(message.data);
+      return payload.action === "setUploadedSubtitle" && payload.subtitleUrl === expectedUrl;
+    });
+    assert.equal(broadcast.data.includes("SECRET_UPLOADED_CUE_TEXT"), false);
+    assert.equal("subtitleVtt" in JSON.parse(broadcast.data), false);
+
+    const fetched = await getRoom(room.roomId);
+    assert.equal(fetched.status, 200, fetched.text);
+    assert.equal(fetched.json.subtitleUrl, expectedUrl);
+    assert.equal(fetched.text.includes("SECRET_UPLOADED_CUE_TEXT"), false);
+
+    const vttResponse = await request(expectedUrl);
+    assert.equal(vttResponse.status, 200, vttResponse.text);
+    assert.match(vttResponse.contentType, /^text\/vtt/);
+    assert.ok(vttResponse.text.startsWith("WEBVTT"));
+    assert.ok(vttResponse.text.includes("SECRET_UPLOADED_CUE_TEXT"));
+    const etag = vttResponse.headers.get("etag");
+    assert.ok(etag, "Expected an ETag header");
+
+    const notModified = await request(expectedUrl, { headers: { "If-None-Match": etag } });
+    assert.equal(notModified.status, 304, notModified.text);
+    assert.equal(notModified.text, "");
+
+    const stored = await request(`/api/watchparty/test/room?roomId=${encodeURIComponent(room.roomId)}`);
+    assert.equal(stored.status, 200, stored.text);
+    assert.equal(stored.json.subtitleVtt, VALID_VTT);
+    assert.equal(stored.json.subtitleVersion, 2);
+
+    // Setting a URL replaces the uploaded subtitle.
+    const externalUrl = "https://example.com/subs.vtt";
+    const urlSet = await sendCommand(room.roomId, room.hostToken, "setSubtitle", { subtitleUrl: externalUrl });
+    assert.equal(urlSet.status, 200, urlSet.text);
+    assert.equal(urlSet.json.subtitleUrl, externalUrl);
+    assert.equal((await request(expectedUrl)).status, 404);
+    const afterUrl = await request(`/api/watchparty/test/room?roomId=${encodeURIComponent(room.roomId)}`);
+    assert.equal(afterUrl.json.subtitleVtt, "");
+    assert.equal(afterUrl.json.subtitleVersion, 3);
+
+    // Uploading again returns a fresh version and ETag.
+    const reuploaded = await sendCommand(room.roomId, room.hostToken, "setUploadedSubtitle", {
+      subtitleVtt: VALID_VTT,
+    });
+    assert.equal(reuploaded.status, 200, reuploaded.text);
+    const secondUrl = `/api/watchparty/rooms/${room.roomId}/subtitle.vtt?v=4`;
+    assert.equal(reuploaded.json.subtitleUrl, secondUrl);
+    const secondVtt = await request(secondUrl);
+    assert.equal(secondVtt.status, 200, secondVtt.text);
+    assert.notEqual(secondVtt.headers.get("etag"), etag);
+
+    // setVideo clears both subtitle sources, including uploaded WebVTT.
+    const nextVideo = await setVideo(room.roomId, room.hostToken);
+    assert.equal(nextVideo.subtitleUrl, "");
+    const afterVideoChange = await getRoom(room.roomId);
+    assert.equal(afterVideoChange.json.subtitleUrl, "");
+    assert.equal((await request(secondUrl)).status, 404);
+    const afterVideoStored = await request(`/api/watchparty/test/room?roomId=${encodeURIComponent(room.roomId)}`);
+    assert.equal(afterVideoStored.json.subtitleVtt, "");
+  } finally {
+    if (realtime) await realtime.close();
+    await cleanupRoom(room);
+  }
+});
+
+test("subtitles: setUploadedSubtitle clears with an empty string", async () => {
+  let room;
+  try {
+    room = await createRoom("upload-subtitle-clear");
+    await setVideo(room.roomId, room.hostToken);
+    const uploaded = await sendCommand(room.roomId, room.hostToken, "setUploadedSubtitle", {
+      subtitleVtt: VALID_VTT,
+    });
+    assert.equal(uploaded.status, 200, uploaded.text);
+    assert.ok(uploaded.json.subtitleUrl.includes("/subtitle.vtt?v="));
+    const cleared = await sendCommand(room.roomId, room.hostToken, "setUploadedSubtitle", { subtitleVtt: "" });
+    assert.equal(cleared.status, 200, cleared.text);
+    assert.equal(cleared.json.subtitleUrl, "");
+    assert.equal((await request(uploaded.json.subtitleUrl)).status, 404);
+    const stored = await request(`/api/watchparty/test/room?roomId=${encodeURIComponent(room.roomId)}`);
+    assert.equal(stored.json.subtitleVtt, "");
+  } finally {
+    await cleanupRoom(room);
+  }
+});
+
+test("subtitles: setUploadedSubtitle rate limit is 5 changes per minute per room", async () => {
+  let room;
+  try {
+    room = await createRoom("upload-subtitle-rate-limit");
+    await setVideo(room.roomId, room.hostToken);
+    for (let i = 0; i < 5; i += 1) {
+      const response = await sendCommand(room.roomId, room.hostToken, "setUploadedSubtitle", {
+        subtitleVtt: VALID_VTT,
+      });
+      assert.equal(response.status, 200, `attempt ${i + 1}: ${response.text}`);
+    }
+    const blocked = await sendCommand(room.roomId, room.hostToken, "setUploadedSubtitle", {
+      subtitleVtt: VALID_VTT,
+    });
+    assert.equal(blocked.status, 429, blocked.text);
+    const stored = await request(`/api/watchparty/test/room?roomId=${encodeURIComponent(room.roomId)}`);
+    assert.equal(stored.json.subtitleVersion, 6); // setVideo + 5 uploads
+    // URL subtitles are a separate path and are not affected by the upload limit.
+    const urlSet = await sendCommand(room.roomId, room.hostToken, "setSubtitle", {
+      subtitleUrl: "https://example.com/subs.vtt",
+    });
+    assert.equal(urlSet.status, 200, urlSet.text);
+  } finally {
+    await cleanupRoom(room);
+  }
+});
+
+test("subtitles: setSubtitle blocks local-network and loopback hosts", async () => {
+  let room;
+  try {
+    room = await createRoom("subtitle-local-host-test");
+    for (const url of [
+      "http://localhost/subs.vtt",
+      "https://sub.localhost/subs.vtt",
+      "http://127.0.0.1/subs.vtt",
+      "http://127.255.255.254/subs.vtt",
+      "http://10.0.0.5/subs.vtt",
+      "http://172.16.0.1/subs.vtt",
+      "http://172.31.255.254/subs.vtt",
+      "http://192.168.1.10/subs.vtt",
+      "http://169.254.169.254/subs.vtt",
+      "http://media.local/subs.vtt",
+      "http://0.0.0.0/subs.vtt",
+      "http://2130706433/subs.vtt",
+      "http://0x7f000001/subs.vtt",
+      "http://0177.0.0.1/subs.vtt",
+      "http://[::1]/subs.vtt",
+      "http://[::ffff:127.0.0.1]/subs.vtt",
+    ]) {
+      const rejected = await sendCommand(room.roomId, room.hostToken, "setSubtitle", { subtitleUrl: url });
+      assert.equal(rejected.status, 400, `${url}: ${rejected.text}`);
+      assert.match(rejected.json.error, /Local network and loopback/);
+    }
+    for (const url of [
+      "https://example.com/subs.vtt",
+      "https://127.example.com/subs.vtt",
+      "https://172.15.0.1/subs.vtt",
+      "https://172.32.0.1/subs.vtt",
+    ]) {
+      const allowed = await sendCommand(room.roomId, room.hostToken, "setSubtitle", { subtitleUrl: url });
+      assert.equal(allowed.status, 200, `${url}: ${allowed.text}`);
+    }
+  } finally {
     await cleanupRoom(room);
   }
 });

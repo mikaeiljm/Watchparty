@@ -54,6 +54,7 @@ export const state = {
   hostGuestWaitWasPlaying: false,
   hostManualPausedDuringGuestWait: false,
   subtitleEnabled: false,
+  subtitleOffset: 0,
   subtitleUrl: '',
   subtitleTrack: null,
   subtitleBlobUrl: '',

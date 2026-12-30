@@ -83,6 +83,8 @@ routerAdd("GET", "/api/watchparty/test/room", (e) => {
     clientIpHash: room.get("clientIpHash") || "",
     createdAt: Number(room.get("created_at")) || 0,
     lastActivityAt: Number(room.get("last_activity_at")) || 0,
+    subtitleVtt: room.get("subtitleVtt") || "",
+    subtitleVersion: Number(room.get("subtitleVersion")) || 0,
   });
 });
 

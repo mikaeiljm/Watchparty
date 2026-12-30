@@ -101,6 +101,11 @@ function makeStubs() {
     `,
     '/js/subtitle-format.js': `
       export const validateSubtitleUrl = (value) => String(value || '').trim();
+      export const decodeSubtitleBytes = (bytes) => ({ text: new TextDecoder('utf-8').decode(bytes), encoding: 'utf-8' });
+      export const vttFromSubtitle = (text) => String(text || '');
+    `,
+    '/js/zip.js': `
+      export const extractSubtitleZip = async () => [];
     `,
   };
 }

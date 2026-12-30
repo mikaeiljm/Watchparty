@@ -130,7 +130,19 @@
                 placeholder="https://example.com/subtitles.vtt or .srt">
               <button id="subtitle-save" type="submit" class="secondary-button">Set subtitles</button>
             </div>
-            <p class="url-privacy-note">The subtitle server must allow cross-origin access (CORS) so browsers can fetch the file.</p>
+            <div class="subtitle-upload-row">
+              <input id="subtitle-file" type="file" accept=".srt,.vtt,.zip" hidden>
+              <button id="subtitle-upload-button" type="button" class="secondary-button">Upload subtitles</button>
+              <span id="subtitle-file-name" class="subtitle-file-name" aria-live="polite"></span>
+            </div>
+            <div id="subtitle-entries" class="subtitle-entries" hidden>
+              <label for="subtitle-entry-select">Choose a subtitle file from the ZIP</label>
+              <div class="url-row">
+                <select id="subtitle-entry-select" aria-label="Subtitle files in ZIP"></select>
+                <button id="subtitle-entry-use" type="button" class="secondary-button">Use selected file</button>
+              </div>
+            </div>
+            <p class="url-privacy-note">Upload .srt, .vtt, or .zip (RAR is not supported; ZIP max 5 MB, file max 2 MB). Cross-origin subtitle URLs must allow CORS.</p>
           </form>
 
           <div class="room-watch-layout">
@@ -152,6 +164,7 @@
                       <input id="guest-volume" type="range" min="0" max="1" step="0.01" value="1" aria-label="Volume">
                     </div>
                     <button id="people-fs-toggle" type="button" class="secondary-button people-fs-toggle" aria-expanded="false" aria-controls="people-fs-panel">People <span id="people-fs-count" class="people-count">0</span></button>
+                    <button id="subtitle-fs-toggle" type="button" class="secondary-button subtitle-fs-toggle" aria-pressed="false" hidden>Subtitles: Off</button>
                   </div>
                   <div id="people-fs-panel" class="people-fs-panel" hidden>
                     <div class="people-fs-header">
@@ -164,7 +177,12 @@
                 </div>
                 <p id="status" class="status" role="status" aria-live="polite">Enter a video URL to get started.</p>
                 <p id="subtitle-status" class="subtitle-status" role="status" aria-live="polite" hidden></p>
-                <button id="subtitle-toggle" type="button" class="secondary-button subtitle-toggle" aria-pressed="false" hidden>Subtitles: Off</button>
+                <div id="subtitle-controls" class="subtitle-controls" hidden>
+                  <button id="subtitle-toggle" type="button" class="secondary-button subtitle-toggle" aria-pressed="false">Subtitles: Off</button>
+                  <button id="subtitle-offset-minus" type="button" class="secondary-button subtitle-offset-button" aria-label="Shift subtitles 0.5 seconds earlier">-0.5s</button>
+                  <button id="subtitle-offset-plus" type="button" class="secondary-button subtitle-offset-button" aria-label="Shift subtitles 0.5 seconds later">+0.5s</button>
+                  <span id="subtitle-offset-value" class="subtitle-offset-value" aria-live="polite"></span>
+                </div>
               </div>
 
               <aside id="chat-panel" class="chat-panel" aria-label="Room chat">

@@ -87,14 +87,15 @@ pb_public/            Frontend served by PocketBase
     lobby.js          Active-room list
     ui.js             Status text and player permissions
     fullscreen.js     Fullscreen behavior and layout
-    subtitle-format.js Subtitle URL validation and SRT/WebVTT conversion
-    subtitles.js      Subtitle loading, cue overlay, and on/off preference
+    subtitle-format.js Subtitle URL validation, decoding, and SRT/WebVTT conversion
+    subtitles.js      Subtitle loading, cue overlay, on/off preference, and offset
+    zip.js            Dependency-free .srt/.vtt ZIP extraction
 pb_hooks/
   resolve.pb.js       Generic resolver route: GET /api/watchparty/resolve
   rooms.pb.js         Room API and realtime subscription rules
   cleanup.pb.js       Ten-minute cleanup and per-minute stale-playback cron jobs
   lib/
-    subtitle-url.js   Shared subtitle URL validation
+    subtitle-url.js   Shared subtitle URL, host block, and WebVTT validation
     room-state.js     Canonical room state payload builder/broadcaster
     system-chat.js    Realtime system chat events
   providers/
@@ -129,8 +130,9 @@ pocketbase            PocketBase 0.43.0 executable (ignored by Git, not committe
    is not blocked by preview media loading, so invite links work even when the
    preview video is slow or unavailable.
 4. The host controls play, pause, seek, and video changes, and can optionally set
-   a subtitle URL for the current video. Guests follow the host's playback and
-   can choose their own quality, volume, and subtitle on/off setting.
+   a subtitle URL or upload a local subtitle file for the current video. Guests
+   follow the host's playback and can choose their own quality, volume, subtitle
+   on/off setting, and cue timing offset.
 
 Direct media links are played by the browser without contacting the resolver.
 For Aparat page links, the frontend calls
@@ -206,18 +208,35 @@ The resolver currently supports Aparat page links only.
 ## Subtitles
 
 - The host can set an optional subtitle URL (HTTP(S) ending in `.vtt` or `.srt`,
-  up to 2000 characters) for the current video. Clearing the field removes it, and
-  changing the video clears it automatically. The field notes that the subtitle
-  server must allow cross-origin access (CORS).
-- Only the URL is stored on the room; the server never fetches or stores subtitle
-  content. Changing the subtitle URL does not pause or desync the room.
-- Every browser fetches the file itself, decodes it as UTF-8, converts `.srt` to
-  WebVTT on the client (comma to dot in timestamps plus a `WEBVTT` header), and
-  attaches a `TextTrack` to the video via a Blob URL. Cues are rendered as plain
-  text only (no `innerHTML`), with Persian and other RTL text supported.
+  up to 2000 characters) or use **Upload subtitles** next to the URL field to
+  pick a local `.srt`, `.vtt`, or `.zip` file. RAR is not supported and shows an
+  explicit message. For ZIP archives, the host chooses which `.srt`/`.vtt` entry
+  to use; ZIPs are limited to 5 MB, 50 entries, and 2 MB per entry.
+- Clearing the URL field removes the current subtitle source, and changing the
+  video clears both the URL and an uploaded subtitle automatically. External and
+  uploaded sources replace each other.
+- External URLs are validated (local-network and loopback hosts such as
+  `localhost`, `127.x`, `10.x`, `172.16-31.x`, `192.168.x`, `169.254.x`, and
+  `.local` are blocked) and the server never fetches them; the subtitle host
+  must allow cross-origin access (CORS). Uploaded files are decoded in the
+  browser (strict UTF-8 with `windows-1256` fallback and BOM stripping),
+  converted/sanitized to clean WebVTT, and sent to the server (max 500 KB,
+  `WEBVTT` header, valid cue timings, max 5000 cues, 5 changes/min/room).
+  Only WebVTT text and a version number are stored on the room; subtitle text is
+  never included in room state or realtime broadcasts. Guests fetch the
+  same-origin `/api/watchparty/rooms/{roomId}/subtitle.vtt?v=<version>` endpoint
+  (served as `text/vtt` with an ETag). Changing subtitles does not pause or
+  desync the room.
+- Every browser fetches the file itself, converts `.srt` to WebVTT on the client
+  (comma to dot in timestamps plus a `WEBVTT` header), and attaches a `TextTrack`
+  to the video via a Blob URL. Cues are rendered as plain text only (no
+  `innerHTML`), with Persian and other RTL text supported.
 - Each user has a **Subtitles: Off / On** button, remembered per browser and off
-  by default. The cue text uses larger type on phones, a dark outline, and a
-  position clear of the fullscreen controls.
+  by default, available in the player and inside fullscreen via the auto-hiding
+  fullscreen controls. **-0.5s** / **+0.5s** buttons shift cue timing for that
+  browser only (remembered per browser, reset when the subtitle changes) without
+  changing playback sync. Cue text uses larger type on phones, a dark outline,
+  and a position clear of the fullscreen controls.
 - If the subtitle file cannot be loaded (CORS, 404, or invalid file), a short
   English message appears and the video keeps playing. An HTTP subtitle link on
   an HTTPS page is blocked by browsers as mixed content.
@@ -284,8 +303,11 @@ The resolver currently supports Aparat page links only.
   URL, `subtitleUrl`, playing state, position, `stateTimestamp`, current
   `serverNow`, an `active` flag based on the 12-hour lifetime and 1-hour activity
   cutoffs, and `isPrivate`.
+- `GET /api/watchparty/rooms/{roomId}/subtitle.vtt` serves uploaded WebVTT as
+  `text/vtt` with an ETag, or `404` when no subtitle is uploaded.
 - Host commands are sent to `POST /api/watchparty/rooms/{roomId}/command` with
-  actions `setVideo`, `setSubtitle`, `play`, `pause`, `seek`, or `heartbeat`.
+  actions `setVideo`, `setSubtitle`, `setUploadedSubtitle`, `play`, `pause`,
+  `seek`, `wait`, or `heartbeat`.
 - After a valid command, the server saves the new state and broadcasts it on the
   PocketBase realtime topic `watchparty-room-<roomId>`.
 - Guests subscribe to that topic through PocketBase's `/api/realtime` endpoint.
@@ -349,8 +371,10 @@ the custom routes in `pb_hooks/rooms.pb.js`.
   removal. Because the job runs every 10 minutes, expired records can remain
   until the next run, and deleted rooms cannot be recovered.
 - **No general rate limiting:** the custom routes do not rate-limit resolver
-  requests, commands, or presence updates. Room creation has only the
-  per-browser and per-IP caps described above.
+  requests, commands, or presence updates. Room creation has the per-browser and
+  per-IP caps described above; chat (5/10s/guest), system chat (10/min/room),
+  wait-for-guest config (30/min/room), and uploaded subtitle changes
+  (5/min/room) have their own limits.
 - **Shared client IPs:** the three-room limit is per client IP, so users behind
   the same NAT or proxy share that quota unless a trusted proxy supplies distinct
   client IPs.

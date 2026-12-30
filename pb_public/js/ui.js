@@ -11,7 +11,8 @@ export function updatePlayerPermissions() {
   dom.guestVolumeControls.hidden = !guestInRoom;
   dom.form.hidden = guestInRoom;
   dom.subtitleForm.hidden = guestInRoom;
-  dom.subtitleToggle.hidden = !inRoom;
+  dom.subtitleControls.hidden = !inRoom;
+  dom.subtitleFsToggle.hidden = !inRoom;
   dom.roomActions.hidden = !inRoom;
   dom.deleteRoomButton.hidden = !inRoom || !state.isRoomHost;
 }

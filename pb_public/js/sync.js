@@ -389,9 +389,11 @@ export async function sendRoomCommand(action, extra = {}) {
       });
       // Hosts ignore their own realtime broadcasts, so apply subtitle metadata
       // from command responses (including clearing on setVideo).
-      if (action === 'setVideo' || action === 'setSubtitle') {
+      if (action === 'setVideo' || action === 'setSubtitle' || action === 'setUploadedSubtitle') {
         const subtitleUrl = typeof response?.subtitleUrl === 'string' ? response.subtitleUrl : '';
-        subtitleInput.value = subtitleUrl;
+        // Uploaded subtitles use a same-origin path; keep the external URL field
+        // clear so it stays valid for direct URL submission.
+        subtitleInput.value = subtitleUrl.startsWith('/') ? '' : subtitleUrl;
         await import('./subtitles.js').then(({ applySubtitleUrl }) => applySubtitleUrl(subtitleUrl)).catch(() => {});
       }
       noteHostNetworkSuccess();

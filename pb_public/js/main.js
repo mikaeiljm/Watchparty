@@ -22,9 +22,15 @@ import {
   qualitySelector,
   refreshRoomsButton,
   roomLink,
+  subtitleEntries,
+  subtitleEntrySelect,
+  subtitleEntryUse,
+  subtitleFile,
+  subtitleFileName,
   subtitleForm,
   subtitleInput,
   subtitleSaveButton,
+  subtitleUploadButton,
   video,
 } from './dom.js';
 import { state } from './state.js';
@@ -34,7 +40,8 @@ import { describeMediaError, loadVideoUrl } from './player.js';
 import { applyRoomPlayback, sendRoomCommand, setHostConnectivityController } from './sync.js';
 import { initConnectionReporter } from './connection-report.js';
 import { initSubtitles, showSubtitleStatus } from './subtitles.js';
-import { validateSubtitleUrl } from './subtitle-format.js';
+import { decodeSubtitleBytes, validateSubtitleUrl, vttFromSubtitle } from './subtitle-format.js';
+import { extractSubtitleZip } from './zip.js';
 
 const HOST_WAIT_DELAY_MS = 1500;
 const HOST_WAIT_RECOVERY_MS = 30000;
@@ -372,6 +379,103 @@ subtitleForm.addEventListener('submit', async (event) => {
   } finally {
     subtitleSaveButton.disabled = false;
   }
+});
+
+let pendingZipEntries = [];
+
+function clearSubtitleUploadUi() {
+  pendingZipEntries = [];
+  subtitleFile.value = '';
+  subtitleFileName.textContent = '';
+  subtitleEntries.hidden = true;
+  subtitleEntrySelect.replaceChildren();
+}
+
+function subtitleExtension(name) {
+  return String(name || '').toLowerCase().match(/\.(srt|vtt)$/)?.[1] || '';
+}
+
+async function uploadSubtitleEntry(name, bytes) {
+  const extension = subtitleExtension(name);
+  if (!extension) {
+    showSubtitleStatus('Choose an .srt or .vtt file.');
+    return;
+  }
+  if (bytes.byteLength > 2 * 1024 * 1024) {
+    showSubtitleStatus('Subtitle files must be 2 MB or smaller.');
+    return;
+  }
+  const { text } = decodeSubtitleBytes(bytes);
+  let vtt;
+  try {
+    vtt = vttFromSubtitle(text, extension);
+  } catch (error) {
+    showSubtitleStatus(error.message);
+    return;
+  }
+  subtitleUploadButton.disabled = true;
+  try {
+    const ok = await sendRoomCommand('setUploadedSubtitle', { subtitleVtt: vtt });
+    if (ok !== true) return;
+    showSubtitleStatus('Subtitles uploaded.', false);
+  } finally {
+    subtitleUploadButton.disabled = false;
+  }
+}
+
+subtitleUploadButton.addEventListener('click', () => subtitleFile.click());
+
+subtitleFile.addEventListener('change', async () => {
+  const file = subtitleFile.files?.[0];
+  if (!file) return;
+  clearSubtitleUploadUi();
+  const name = file.name || '';
+  const lower = name.toLowerCase();
+  if (lower.endsWith('.rar')) {
+    showSubtitleStatus('RAR archives are not supported. Upload an .srt, .vtt, or .zip file.');
+    return;
+  }
+  if (lower.endsWith('.zip')) {
+    if (file.size > 5 * 1024 * 1024) {
+      showSubtitleStatus('ZIP files must be 5 MB or smaller.');
+      return;
+    }
+    try {
+      const entries = await extractSubtitleZip(new Uint8Array(await file.arrayBuffer()));
+      pendingZipEntries = entries;
+      subtitleFileName.textContent = `${name} (${entries.length} subtitle file${entries.length === 1 ? '' : 's'})`;
+      subtitleEntrySelect.replaceChildren();
+      for (const entry of entries) {
+        const option = document.createElement('option');
+        option.value = entry.name;
+        option.textContent = entry.name;
+        subtitleEntrySelect.append(option);
+      }
+      subtitleEntries.hidden = false;
+      showSubtitleStatus('', false);
+    } catch (error) {
+      showSubtitleStatus(error.message || 'Could not read this ZIP archive.');
+    }
+    return;
+  }
+  if (!/\.(srt|vtt)$/i.test(name)) {
+    showSubtitleStatus('Choose an .srt, .vtt, or .zip file (RAR is not supported).');
+    return;
+  }
+  if (file.size > 2 * 1024 * 1024) {
+    showSubtitleStatus('Subtitle files must be 2 MB or smaller.');
+    return;
+  }
+  await uploadSubtitleEntry(name, new Uint8Array(await file.arrayBuffer()));
+});
+
+subtitleEntryUse.addEventListener('click', async () => {
+  const entry = pendingZipEntries.find((item) => item.name === subtitleEntrySelect.value);
+  if (!entry) {
+    showSubtitleStatus('Choose a subtitle file from the ZIP.');
+    return;
+  }
+  await uploadSubtitleEntry(entry.name, entry.bytes);
 });
 
 createRoomButton.addEventListener('click', createRoom);

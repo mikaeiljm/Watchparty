@@ -1,13 +1,20 @@
 import {
+  subtitleFsToggle,
+  subtitleOffsetMinus,
+  subtitleOffsetPlus,
+  subtitleOffsetValue,
   subtitleOverlay,
   subtitleStatus,
   subtitleToggle,
   video,
 } from './dom.js';
 import { state } from './state.js';
-import { validateSubtitleUrl, vttFromSubtitle } from './subtitle-format.js';
+import { decodeSubtitleBytes, vttFromSubtitle } from './subtitle-format.js';
 
 const PREF_KEY = 'watch-party-subtitles-enabled';
+const OFFSET_KEY = 'watch-party-subtitle-offset';
+const OFFSET_STEP = 0.5;
+const MAX_OFFSET = 60;
 
 function loadPreference() {
   try {
@@ -25,6 +32,23 @@ function savePreference(enabled) {
   }
 }
 
+function loadOffset() {
+  try {
+    const value = Number(localStorage.getItem(OFFSET_KEY));
+    return isFinite(value) ? Math.max(-MAX_OFFSET, Math.min(MAX_OFFSET, value)) : 0;
+  } catch {
+    return 0;
+  }
+}
+
+function saveOffset(value) {
+  try {
+    localStorage.setItem(OFFSET_KEY, String(value));
+  } catch {
+    // The offset still applies for this page session.
+  }
+}
+
 export function showSubtitleStatus(message, isError = true) {
   subtitleStatus.textContent = message || '';
   subtitleStatus.classList.toggle('error', isError && !!message);
@@ -32,8 +56,25 @@ export function showSubtitleStatus(message, isError = true) {
 }
 
 function updateToggleUi() {
-  subtitleToggle.textContent = state.subtitleEnabled ? 'Subtitles: On' : 'Subtitles: Off';
-  subtitleToggle.setAttribute('aria-pressed', String(state.subtitleEnabled));
+  const label = state.subtitleEnabled ? 'Subtitles: On' : 'Subtitles: Off';
+  for (const button of [subtitleToggle, subtitleFsToggle]) {
+    button.textContent = label;
+    button.setAttribute('aria-pressed', String(state.subtitleEnabled));
+  }
+}
+
+function updateOffsetUi() {
+  const offset = state.subtitleOffset;
+  subtitleOffsetValue.textContent = offset ? `Cue offset: ${offset > 0 ? '+' : ''}${offset}s` : '';
+}
+
+function setOffset(offset) {
+  const next = Math.round(Math.max(-MAX_OFFSET, Math.min(MAX_OFFSET, offset)) * 10) / 10;
+  if (next === state.subtitleOffset) return;
+  state.subtitleOffset = next;
+  saveOffset(next);
+  updateOffsetUi();
+  renderActiveCues();
 }
 
 function hideOverlay() {
@@ -72,9 +113,10 @@ function renderActiveCues() {
     hideOverlay();
     return;
   }
-  const t = Number(video.currentTime) || 0;
+  // Offset shifts cue timing for this browser only, without changing playback sync.
+  const t = (Number(video.currentTime) || 0) - state.subtitleOffset;
   const active = [];
-  for (let i = 0; i < cues.length; i++) {
+  for (let i = 0; i < cues.length; i += 1) {
     const cue = cues[i];
     if (cue.startTime > t) break;
     if (t < cue.endTime) active.push(cue);
@@ -103,12 +145,15 @@ async function loadSubtitle(url) {
   showSubtitleStatus('');
   hideOverlay();
   try {
+    // Same-origin uploaded subtitles are served as a relative path; make it absolute
+    // with location.origin before using URL API so new URL() always gets a full URL.
+    const absoluteUrl = url.startsWith('/') ? location.origin + url : url;
     // Every browser fetches the file itself. CORS is enforced by the subtitle host.
-    const response = await fetch(url, { mode: 'cors', credentials: 'omit', signal: controller.signal });
+    const response = await fetch(absoluteUrl, { mode: 'cors', credentials: 'omit', signal: controller.signal });
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
-    const buffer = await response.arrayBuffer();
-    const text = new TextDecoder('utf-8').decode(buffer);
-    const extension = new URL(url).pathname.toLowerCase().match(/\.(vtt|srt)$/)?.[1] || '';
+    const bytes = new Uint8Array(await response.arrayBuffer());
+    const { text } = decodeSubtitleBytes(bytes);
+    const extension = new URL(absoluteUrl).pathname.toLowerCase().match(/\.(vtt|srt)$/)?.[1] || '';
     const vtt = vttFromSubtitle(text, extension);
     if (seq !== state.subtitleLoadSequence || !state.subtitleEnabled || state.subtitleUrl !== url) return;
 
@@ -166,6 +211,10 @@ export function applySubtitleUrl(url) {
   hideOverlay();
   showSubtitleStatus('');
   state.subtitleUrl = next;
+  // Per-browser cue offset resets whenever the subtitle changes.
+  state.subtitleOffset = 0;
+  saveOffset(0);
+  updateOffsetUi();
   syncTrack();
 }
 
@@ -173,21 +222,32 @@ export function resetSubtitles() {
   if (state.subtitleAbortController) state.subtitleAbortController.abort();
   state.subtitleLoadSequence += 1;
   state.subtitleUrl = '';
+  state.subtitleOffset = 0;
+  saveOffset(0);
+  updateOffsetUi();
   removeTrack();
   hideOverlay();
   showSubtitleStatus('');
 }
 
+export function toggleSubtitles() {
+  state.subtitleEnabled = !state.subtitleEnabled;
+  savePreference(state.subtitleEnabled);
+  updateToggleUi();
+  if (!state.subtitleEnabled) showSubtitleStatus('');
+  syncTrack();
+}
+
 export function initSubtitles() {
   state.subtitleEnabled = loadPreference();
+  state.subtitleOffset = loadOffset();
   updateToggleUi();
-  subtitleToggle.addEventListener('click', () => {
-    state.subtitleEnabled = !state.subtitleEnabled;
-    savePreference(state.subtitleEnabled);
-    updateToggleUi();
-    if (!state.subtitleEnabled) showSubtitleStatus('');
-    syncTrack();
-  });
+  updateOffsetUi();
+
+  subtitleToggle.addEventListener('click', toggleSubtitles);
+  subtitleFsToggle.addEventListener('click', toggleSubtitles);
+  subtitleOffsetMinus.addEventListener('click', () => setOffset(state.subtitleOffset - OFFSET_STEP));
+  subtitleOffsetPlus.addEventListener('click', () => setOffset(state.subtitleOffset + OFFSET_STEP));
   video.addEventListener('timeupdate', renderActiveCues);
   video.addEventListener('seeked', renderActiveCues);
 }

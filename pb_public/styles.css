@@ -74,6 +74,17 @@ img, video { max-width: 100%; }
   font-size: 12px;
 }
 .player-card:fullscreen .people-fs-toggle[hidden] { display: none !important; }
+.subtitle-fs-toggle { display: none !important; }
+.player-card:fullscreen .subtitle-fs-toggle {
+  display: inline-flex !important;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 4px 8px;
+  border-radius: 7px;
+  font-size: 12px;
+}
+.player-card:fullscreen .subtitle-fs-toggle[hidden] { display: none !important; }
 .player-card:fullscreen .people-fs-panel {
   display: block;
   position: absolute;
@@ -242,11 +253,17 @@ video { display: block; width: 100%; aspect-ratio: 16 / 9; background: #050608; 
 .fullscreen-button { position: absolute; right: 12px; bottom: 12px; width: auto; min-height: 44px; padding: 8px 12px; }
 .status { min-height: 24px; margin: 0; padding: 13px 16px; color: #b7bdcd; font-size: 14px; line-height: 1.5; overflow-wrap: anywhere; }
 .subtitle-form { margin-bottom: 16px; }
+.subtitle-upload-row { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; margin-top: 10px; }
+.subtitle-file-name { color: #b7bdcd; font-size: 13px; overflow-wrap: anywhere; }
+.subtitle-entries { margin-top: 10px; }
+.subtitle-entries label { display: block; margin-bottom: 8px; color: #d9dfee; font-size: 13px; }
 .subtitle-status { margin: 0; padding: 0 16px; color: #ffaaa9; font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; }
 .subtitle-status:not(.error) { color: #b7bdcd; }
 .subtitle-status[hidden] { display: none !important; }
-.subtitle-toggle { align-self: flex-start; margin: 0 16px 12px; min-height: 40px; }
-.subtitle-toggle[hidden] { display: none !important; }
+.subtitle-controls { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 0 16px 12px; }
+.subtitle-controls[hidden] { display: none !important; }
+.subtitle-toggle, .subtitle-offset-button { min-height: 40px; }
+.subtitle-offset-value { color: #b7bdcd; font-size: 13px; }
 
 /* Subtitle cue overlay: rendered from TextTrack cues as plain text. */
 .subtitle-overlay {
@@ -283,6 +300,7 @@ video { display: block; width: 100%; aspect-ratio: 16 / 9; background: #050608; 
 @media (max-width: 700px) {
   .subtitle-overlay { font-size: clamp(20px, 5vw, 28px); bottom: 52px; width: min(94%, 100%); }
 }
+.player-card:fullscreen .subtitle-controls,
 .player-card:fullscreen .subtitle-toggle,
 .player-card:fullscreen .subtitle-status { display: none !important; }
 .player-card:fullscreen .subtitle-overlay {
@@ -353,7 +371,7 @@ select { max-width: 180px; padding: 7px 30px 7px 10px; border: 1px solid #34394a
 .player-card:fullscreen .video-stage { position: absolute; inset: 0; display: grid; place-items: center; width: auto; height: auto; min-width: 0; min-height: 0; overflow: visible; }
 .player-card:fullscreen video { width: auto; height: auto; max-width: 100%; max-height: 100%; aspect-ratio: auto; object-fit: contain; object-position: center; }
 .fullscreen-controls { display: contents; }
-.player-card:fullscreen .fullscreen-controls { position: absolute; z-index: 2; top: max(8px, env(safe-area-inset-top)); left: max(8px, env(safe-area-inset-left)); display: flex; align-items: flex-start; gap: 8px; max-width: calc(100% - 16px - env(safe-area-inset-left) - env(safe-area-inset-right)); padding: 6px; border-radius: 10px; background: #090b10cc; transition: opacity .2s ease; }
+.player-card:fullscreen .fullscreen-controls { position: absolute; z-index: 2; top: max(8px, env(safe-area-inset-top)); left: max(8px, env(safe-area-inset-left)); display: flex; flex-wrap: wrap; align-items: flex-start; gap: 8px; max-width: calc(100% - 16px - env(safe-area-inset-left) - env(safe-area-inset-right)); padding: 6px; border-radius: 10px; background: #090b10cc; transition: opacity .2s ease; }
 .player-card:fullscreen.controls-hidden .fullscreen-controls,
 .player-card:fullscreen.controls-hidden .fullscreen-button { opacity: 0; pointer-events: none; }
 .player-card:fullscreen .quality-control,
