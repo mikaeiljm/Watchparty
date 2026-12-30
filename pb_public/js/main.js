@@ -22,6 +22,9 @@ import {
   qualitySelector,
   refreshRoomsButton,
   roomLink,
+  subtitleForm,
+  subtitleInput,
+  subtitleSaveButton,
   video,
 } from './dom.js';
 import { state } from './state.js';
@@ -30,6 +33,8 @@ import { identity, initIdentity, updateIdentityName } from './identity.js';
 import { describeMediaError, loadVideoUrl } from './player.js';
 import { applyRoomPlayback, sendRoomCommand, setHostConnectivityController } from './sync.js';
 import { initConnectionReporter } from './connection-report.js';
+import { initSubtitles, showSubtitleStatus } from './subtitles.js';
+import { validateSubtitleUrl } from './subtitle-format.js';
 
 const HOST_WAIT_DELAY_MS = 1500;
 const HOST_WAIT_RECOVERY_MS = 30000;
@@ -350,6 +355,25 @@ form.addEventListener('submit', async (event) => {
   }
 });
 
+subtitleForm.addEventListener('submit', async (event) => {
+  event.preventDefault();
+  let subtitleUrl;
+  try {
+    subtitleUrl = validateSubtitleUrl(subtitleInput.value, window.location.protocol);
+  } catch (error) {
+    showSubtitleStatus(error.message);
+    return;
+  }
+  subtitleSaveButton.disabled = true;
+  try {
+    const ok = await sendRoomCommand('setSubtitle', { subtitleUrl });
+    if (ok !== true) return;
+    showSubtitleStatus(subtitleUrl ? 'Subtitle URL updated.' : 'Subtitles cleared.', false);
+  } finally {
+    subtitleSaveButton.disabled = false;
+  }
+});
+
 createRoomButton.addEventListener('click', createRoom);
 openExistingRoomButton.addEventListener('click', openExistingRoom);
 refreshRoomsButton.addEventListener('click', refreshRoomList);
@@ -360,6 +384,7 @@ initChat();
 initPeoplePanel();
 initStallReporter();
 initConnectionReporter();
+initSubtitles();
 
 deleteRoomButton.addEventListener('click', deleteRoom);
 function joinPendingRoom() {

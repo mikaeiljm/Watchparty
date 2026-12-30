@@ -60,3 +60,14 @@ can play locally.
      sees the room paused and the host returns to the lobby.
    - As host, rejoin or create a room and select **Delete Room**; confirm the
      guest is returned to the lobby with a deletion message.
+
+9. **Subtitles**
+   - As host, enter an HTTP(S) `.vtt` or `.srt` URL from a server that allows
+     CORS and select **Set subtitles**. Confirm playback does not pause or jump
+     and the guest receives the subtitles without setting them.
+   - Confirm **Subtitles: Off / On** works for both host and guest, is remembered
+     after refresh, and is off by default in a fresh browser profile.
+   - Test a `.srt` with Persian/RTL text and a 404 or CORS-blocked URL; confirm
+     readable cues on desktop, Android, and fullscreen without covering controls,
+     and a short English error while the video keeps playing.
+   - Change the video URL and confirm the subtitle field clears on both windows.

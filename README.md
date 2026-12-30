@@ -87,10 +87,16 @@ pb_public/            Frontend served by PocketBase
     lobby.js          Active-room list
     ui.js             Status text and player permissions
     fullscreen.js     Fullscreen behavior and layout
+    subtitle-format.js Subtitle URL validation and SRT/WebVTT conversion
+    subtitles.js      Subtitle loading, cue overlay, and on/off preference
 pb_hooks/
   resolve.pb.js       Generic resolver route: GET /api/watchparty/resolve
   rooms.pb.js         Room API and realtime subscription rules
   cleanup.pb.js       Ten-minute cleanup and per-minute stale-playback cron jobs
+  lib/
+    subtitle-url.js   Shared subtitle URL validation
+    room-state.js     Canonical room state payload builder/broadcaster
+    system-chat.js    Realtime system chat events
   providers/
     aparat.js         Aparat URL parsing and Aparat API resolution
 pb_migrations/        Collection migrations for rooms and presence
@@ -122,8 +128,9 @@ pocketbase            PocketBase 0.43.0 executable (ignored by Git, not committe
    **Back to room list**, which removes `?room` and restores the lobby. Joining
    is not blocked by preview media loading, so invite links work even when the
    preview video is slow or unavailable.
-4. The host controls play, pause, seek, and video changes. Guests follow the
-   host's playback and can choose their own quality and volume.
+4. The host controls play, pause, seek, and video changes, and can optionally set
+   a subtitle URL for the current video. Guests follow the host's playback and
+   can choose their own quality, volume, and subtitle on/off setting.
 
 Direct media links are played by the browser without contacting the resolver.
 For Aparat page links, the frontend calls
@@ -196,6 +203,25 @@ The resolver currently supports Aparat page links only.
 - Chat messages include the movie timeline timestamp when playback is known;
   before playback starts the timestamp is `[00:00:00]`.
 
+## Subtitles
+
+- The host can set an optional subtitle URL (HTTP(S) ending in `.vtt` or `.srt`,
+  up to 2000 characters) for the current video. Clearing the field removes it, and
+  changing the video clears it automatically. The field notes that the subtitle
+  server must allow cross-origin access (CORS).
+- Only the URL is stored on the room; the server never fetches or stores subtitle
+  content. Changing the subtitle URL does not pause or desync the room.
+- Every browser fetches the file itself, decodes it as UTF-8, converts `.srt` to
+  WebVTT on the client (comma to dot in timestamps plus a `WEBVTT` header), and
+  attaches a `TextTrack` to the video via a Blob URL. Cues are rendered as plain
+  text only (no `innerHTML`), with Persian and other RTL text supported.
+- Each user has a **Subtitles: Off / On** button, remembered per browser and off
+  by default. The cue text uses larger type on phones, a dark outline, and a
+  position clear of the fullscreen controls.
+- If the subtitle file cannot be loaded (CORS, 404, or invalid file), a short
+  English message appears and the video keeps playing. An HTTP subtitle link on
+  an HTTPS page is blocked by browsers as mixed content.
+
 ## How room sync works
 
 ### Rooms and host access
@@ -255,11 +281,11 @@ The resolver currently supports Aparat page links only.
 ### State updates and realtime
 
 - `GET /api/watchparty/rooms/{roomId}` returns the room's name, original video
-  URL, playing state, position, `stateTimestamp`, current `serverNow`, an
-  `active` flag based on the 12-hour lifetime and 1-hour activity cutoffs, and
-  `isPrivate`.
+  URL, `subtitleUrl`, playing state, position, `stateTimestamp`, current
+  `serverNow`, an `active` flag based on the 12-hour lifetime and 1-hour activity
+  cutoffs, and `isPrivate`.
 - Host commands are sent to `POST /api/watchparty/rooms/{roomId}/command` with
-  actions `setVideo`, `play`, `pause`, `seek`, or `heartbeat`.
+  actions `setVideo`, `setSubtitle`, `play`, `pause`, `seek`, or `heartbeat`.
 - After a valid command, the server saves the new state and broadcasts it on the
   PocketBase realtime topic `watchparty-room-<roomId>`.
 - Guests subscribe to that topic through PocketBase's `/api/realtime` endpoint.
@@ -330,10 +356,11 @@ the custom routes in `pb_hooks/rooms.pb.js`.
   client IPs.
 - **Limited source support:** only direct media links and Aparat page links are
   supported. Other page links, including YouTube, are not resolved.
-- **No video proxy:** playback goes directly from the browser to Aparat or the
-  provided media host, so CORS, referrer, mixed-content, and codec restrictions
-  are handled by the browser. In particular, an HTTP media URL on an HTTPS page
-  is rejected, and MKV playback depends on browser/OS codec support.
+- **No video or subtitle proxy:** playback and subtitle loads go directly from
+  the browser to the source host, so CORS, referrer, mixed-content, and codec
+  restrictions are handled by the browser. In particular, an HTTP media or
+  subtitle URL on an HTTPS page is rejected, and MKV playback depends on
+  browser/OS codec support.
 - **No user accounts or passwords:** host access is based only on the host token,
   and rooms are not password-protected.
 

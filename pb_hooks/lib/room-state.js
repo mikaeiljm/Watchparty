@@ -11,6 +11,7 @@ function roomStateForRecord(record, action) {
   const state = {
     roomId: record.id,
     originalVideoUrl: typeof record.get === "function" ? (record.get("originalVideoUrl") || "") : (record.originalVideoUrl || ""),
+    subtitleUrl: typeof record.get === "function" ? (record.get("subtitleUrl") || "") : (record.subtitleUrl || ""),
     playing: typeof record.getBool === "function" ? record.getBool("playing") : !!record.playing,
     waiting: waiting,
     // Generic/extensible: host today, guest readiness in future phases.

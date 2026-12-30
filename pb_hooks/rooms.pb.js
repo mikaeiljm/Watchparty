@@ -106,6 +106,7 @@ routerAdd("POST", "/api/watchparty/rooms/create", (e) => {
     isPrivate: isPrivate,
     hostToken: hostToken,
     originalVideoUrl: "",
+    subtitleUrl: "",
     playing: false,
     waiting: false,
     position: 0,
@@ -728,6 +729,7 @@ routerAdd("GET", "/api/watchparty/rooms/{roomId}", (e) => {
     active: active,
     isPrivate: room.getBool("isPrivate"),
     originalVideoUrl: base.originalVideoUrl,
+    subtitleUrl: base.subtitleUrl,
     playing: playing,
     waiting: base.waiting,
     waitingFor: base.waitingFor,
@@ -789,6 +791,19 @@ routerAdd("POST", "/api/watchparty/rooms/{roomId}/command", (e) => {
     room.set("waitingForDisplayName", String(displayName || ""));
   }
 
+  if (action === "setSubtitle") {
+    // Subtitle changes are metadata only: never touch playback fields or stateTimestamp,
+    // so setting/clearing subtitles cannot pause or desync the room.
+    const subtitleLib = require(`${__hooks}/lib/subtitle-url.js`);
+    const validated = subtitleLib.validateSubtitleUrl(body.subtitleUrl);
+    if (!validated.ok) return e.json(400, { error: validated.error });
+    e.app.db().newQuery(
+      "UPDATE watch_rooms SET subtitleUrl = {:v}, last_activity_at = {:now} WHERE id = {:id}"
+    ).bind({ v: validated.url, now: now, id: roomId }).execute();
+    room.set("subtitleUrl", validated.url);
+    return e.json(200, broadcastState(room, action));
+  }
+
   if (action === "setVideo") {
     const originalVideoUrl = String(body.originalVideoUrl || "");
     const isAparatVideo = provider.isAparatPage(originalVideoUrl);
@@ -800,6 +815,8 @@ routerAdd("POST", "/api/watchparty/rooms/{roomId}/command", (e) => {
       return e.json(400, { error: "Video position and playing state are required." });
     }
     room.set("originalVideoUrl", originalVideoUrl);
+    // Subtitles belong to the current video; changing the video clears them.
+    room.set("subtitleUrl", "");
     room.set("position", body.position);
     room.set("playing", body.playing);
     setWaitingFields(false);

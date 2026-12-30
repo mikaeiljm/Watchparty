@@ -53,7 +53,7 @@ function loadSync() {
   let src = fs.readFileSync(new URL('../pb_public/js/sync.js', import.meta.url), 'utf8');
   src = src
     .replace("import { state as sharedState } from './state.js';", "const sharedState = globalThis.__m.state;")
-    .replace("import { video } from './dom.js';", "const video = globalThis.__m.video;")
+    .replace("import { subtitleInput, video } from './dom.js';", "const subtitleInput = globalThis.__m.subtitleInput;\nconst video = globalThis.__m.video;")
     .replace("import { fetchRoomState, requestJson } from './api.js';", "const { fetchRoomState, requestJson } = globalThis.__m.api;")
     .replace("import { loadVideoUrl, waitForVideoMetadata } from './player.js';", "const { loadVideoUrl, waitForVideoMetadata } = globalThis.__m.player;")
     .replace("import { showRoomStatus } from './ui.js';", "const { showRoomStatus } = globalThis.__m.ui;")

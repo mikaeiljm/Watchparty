@@ -2004,3 +2004,79 @@ test("connection notices: unauthorized report is rejected", async () => {
     await cleanupRoom(room);
   }
 });
+
+test("subtitles: setSubtitle validates URL, broadcasts payload field, and leaves playback untouched", async () => {
+  let room;
+  let realtime;
+  try {
+    room = await createRoom("subtitle-test");
+    assert.equal(room.subtitleUrl, "");
+    realtime = await openRealtime();
+    await subscribeRoom(realtime, room.roomId);
+
+    const video = await setVideo(room.roomId, room.hostToken);
+    assert.equal(video.subtitleUrl, "");
+    const played = await sendCommand(room.roomId, room.hostToken, "play", { position: 12 });
+    assert.equal(played.status, 200, played.text);
+    const stateTimestamp = played.json.stateTimestamp;
+
+    for (const bad of [
+      "not-a-url",
+      "ftp://example.com/subs.vtt",
+      "https://example.com/subs.mp4",
+      "https://example.com/subs.vtt.txt",
+      "https://example.com/a b.vtt",
+      "https://example.com/" + "a".repeat(1977) + ".vtt",
+    ]) {
+      const rejected = await sendCommand(room.roomId, room.hostToken, "setSubtitle", { subtitleUrl: bad });
+      assert.equal(rejected.status, 400, `${bad}: ${rejected.text}`);
+    }
+
+    const unauthorized = await sendCommand(room.roomId, "wrong-token", "setSubtitle", {
+      subtitleUrl: "https://example.com/subs.vtt",
+    });
+    assert.equal(unauthorized.status, 403, unauthorized.text);
+
+    const subtitleUrl = "https://example.com/subs.vtt";
+    const set = await sendCommand(room.roomId, room.hostToken, "setSubtitle", { subtitleUrl });
+    assert.equal(set.status, 200, set.text);
+    assert.equal(set.json.action, "setSubtitle");
+    assert.equal(set.json.subtitleUrl, subtitleUrl);
+    assert.equal(set.json.playing, true);
+    assert.equal(set.json.position, 12);
+    assert.equal(set.json.stateTimestamp, stateTimestamp);
+
+    const broadcast = await realtime.waitFor((message) => {
+      if (message.event !== `watchparty-room-${room.roomId}`) return false;
+      const p = JSON.parse(message.data);
+      return p.action === "setSubtitle" && p.subtitleUrl === subtitleUrl;
+    });
+    const payload = JSON.parse(broadcast.data);
+    assert.equal(payload.playing, true);
+    assert.equal(payload.position, 12);
+    assert.equal(payload.stateTimestamp, stateTimestamp);
+
+    const fetched = await getRoom(room.roomId);
+    assert.equal(fetched.json.subtitleUrl, subtitleUrl);
+
+    const srtSet = await sendCommand(room.roomId, room.hostToken, "setSubtitle", {
+      subtitleUrl: "http://example.com/subs.srt",
+    });
+    assert.equal(srtSet.status, 200, srtSet.text);
+    assert.equal(srtSet.json.subtitleUrl, "http://example.com/subs.srt");
+
+    const cleared = await sendCommand(room.roomId, room.hostToken, "setSubtitle", { subtitleUrl: "" });
+    assert.equal(cleared.status, 200, cleared.text);
+    assert.equal(cleared.json.subtitleUrl, "");
+
+    // Changing the video clears any subtitle URL attached to the previous video.
+    await sendCommand(room.roomId, room.hostToken, "setSubtitle", { subtitleUrl });
+    const nextVideo = await setVideo(room.roomId, room.hostToken);
+    assert.equal(nextVideo.subtitleUrl, "");
+    const afterVideoChange = await getRoom(room.roomId);
+    assert.equal(afterVideoChange.json.subtitleUrl, "");
+  } finally {
+    if (realtime) await realtime.close();
+    await cleanupRoom(room);
+  }
+});

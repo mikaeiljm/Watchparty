@@ -35,6 +35,7 @@ import { refreshRoomList } from './lobby.js';
 import { handleChatRealtimeEvent, loadChatHistory, resetChatUi } from './chat.js';
 import { handlePeopleSystemEvent, refreshPeople, resetPeopleUi } from './people.js';
 import { resetStallReporter } from './stall-report.js';
+import { resetSubtitles } from './subtitles.js';
 
 let fallbackRoomOwnerId = '';
 
@@ -218,6 +219,7 @@ export function finishRoomExit(id, message) {
   showRoomStatus(message);
   resetChatUi();
   resetPeopleUi();
+  resetSubtitles();
   refreshRoomList();
 }
 
@@ -280,6 +282,7 @@ export function setRoomShareLink(id, isPrivate) {
 }
 
 export function restoreRoomEntryUi(id, reason, canRetry) {
+  resetSubtitles();
   state.roomJoined = false;
   state.roomId = '';
   state.roomTopic = '';

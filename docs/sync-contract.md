@@ -14,6 +14,7 @@ Payload fields:
 
 - `roomId` (string): room id.
 - `originalVideoUrl` (string): current source URL (empty before host sets video).
+- `subtitleUrl` (string): optional subtitle URL for the current video (HTTP(S), ending in `.vtt` or `.srt`, max 2000 characters; empty when unset or after `setVideo`). Only the URL is stored; the server never fetches or stores subtitle content.
 - `playing` (boolean): authoritative playback intent.
 - `waiting` (boolean): room is paused waiting for someone to recover.
 - `waitingFor` (`null` or object): who/what the room is waiting for when `waiting` is true.
@@ -27,12 +28,12 @@ Payload fields:
 
 `action` values currently produced:
 
-- Host commands: `setVideo`, `wait`, `play`, `pause`, `seek`, `heartbeat`
+- Host commands: `setVideo`, `setSubtitle`, `wait`, `play`, `pause`, `seek`, `heartbeat`
 - Server cleanup: `stale-timeout` (stale playback cron)
 
 ## Who may send what
 
-- Host only (requires valid host token): `POST /api/watchparty/rooms/{roomId}/command` with actions `setVideo`, `wait`, `play`, `pause`, `seek`, `heartbeat`.
+- Host only (requires valid host token): `POST /api/watchparty/rooms/{roomId}/command` with actions `setVideo`, `setSubtitle`, `wait`, `play`, `pause`, `seek`, `heartbeat`.
 - Guests: no playback control commands; they receive state via realtime subscription and can fetch room state.
 - Server (cron/internal): may persist and broadcast authoritative state transitions (e.g. stale playback timeout).
 
@@ -47,6 +48,7 @@ Payload fields:
   - explicit host commands (`seek`, `play`, `pause`, `setVideo`, and non-heartbeat recovery states) are followed promptly when drift is > **1.5s**.
   - play/pause is applied to match authoritative state.
 - Local stale-host safety (guest-side): if a playing state becomes stale (>12s by server-clock-adjusted age), guest pauses locally, freezes extrapolation, and shows waiting-for-host UI until a fresh authoritative non-stale state arrives. This is a safety net; server-side transitions are authoritative when present.
+- A `subtitleUrl` change (`action="setSubtitle"`) is metadata only: playback fields and `stateTimestamp` are untouched, so clients must not pause, seek, or resync because of it. `setVideo` clears `subtitleUrl`.
 
 ## Host behavior notes (current)
 
@@ -112,6 +114,14 @@ Constraints:
 - A `ready` report (or end) removes guest from stalled set. When stalled set becomes empty, room resumes only if it was playing before the stall; manual host pause stays paused.
 - Guest leave/stale presence removes guest from stalled set; if empty, resume by usual rule.
 - Existing host waiting keeps priority over guest waiting. Host play/pause/seek/setVideo clears guest-wait stalled set. No timeouts; no automatic rules.
+
+## Subtitles (current)
+
+- Host-only command `POST /api/watchparty/rooms/{roomId}/command` with `action="setSubtitle"` and `subtitleUrl` (empty string clears). Validation lives in `pb_hooks/lib/subtitle-url.js`: HTTP(S) only, path ending in `.vtt` or `.srt`, max 2000 characters. Invalid values return `400`; non-hosts return `403`.
+- `watch_rooms.subtitleUrl` stores only the URL (added by migration `1797001800_room_subtitle_url.js`). The server never fetches or stores subtitle content. `setVideo` clears `subtitleUrl`.
+- `setSubtitle` performs a field-level SQL update and broadcasts the canonical room state with `action="setSubtitle"`; `playing`, `position`, `waiting`, and `stateTimestamp` are unchanged.
+- Each client fetches `subtitleUrl` in its own browser (UTF-8 decode, CORS enforced by the subtitle host), converts `.srt` to WebVTT client-side (comma to dot in timestamps, `WEBVTT` header, escape markup), creates a Blob URL, and attaches a `<track>` element to the video as a `TextTrack`. Cues are rendered as plain text (`textContent`) in an overlay; no `innerHTML`.
+- Subtitle on/off is a per-browser preference stored in `localStorage` (`watch-party-subtitles-enabled`), off by default, available to hosts and guests. A fetch/parse failure shows a short English error and never pauses playback.
 
 ## Planned extension points (not implemented)
 

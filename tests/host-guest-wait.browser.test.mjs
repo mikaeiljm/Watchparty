@@ -93,6 +93,15 @@ function makeStubs() {
     '/js/connection-report.js': `
       export const initConnectionReporter = () => {};
     `,
+    '/js/subtitles.js': `
+      export const initSubtitles = () => {};
+      export const applySubtitleUrl = () => {};
+      export const resetSubtitles = () => {};
+      export const showSubtitleStatus = () => {};
+    `,
+    '/js/subtitle-format.js': `
+      export const validateSubtitleUrl = (value) => String(value || '').trim();
+    `,
   };
 }
 

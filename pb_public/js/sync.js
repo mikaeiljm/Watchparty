@@ -1,5 +1,5 @@
 import { state as sharedState } from './state.js';
-import { video } from './dom.js';
+import { subtitleInput, video } from './dom.js';
 import { fetchRoomState, requestJson } from './api.js';
 import { loadVideoUrl, waitForVideoMetadata } from './player.js';
 import { showRoomStatus } from './ui.js';
@@ -273,6 +273,8 @@ export async function applyRoomState(state, requestStarted, receivedAt) {
   sharedState.latestRoomTimestamp = state.stateTimestamp;
   sharedState.latestRoomState = state;
   noteRoomPlaybackState(state);
+  // Subtitles are independent of playback sync; only reload when the URL changes.
+  void import('./subtitles.js').then(({ applySubtitleUrl }) => applySubtitleUrl(state.subtitleUrl || '')).catch(() => {});
   observeServerClock(state, requestStarted, receivedAt);
 
   const nextWaitingKind = state?.waitingFor?.kind || '';
@@ -380,11 +382,18 @@ export async function sendRoomCommand(action, extra = {}) {
 
   const send = async () => {
     try {
-      await requestJson(`/api/watchparty/rooms/${encodeURIComponent(sharedState.roomId)}/command`, {
+      const response = await requestJson(`/api/watchparty/rooms/${encodeURIComponent(sharedState.roomId)}/command`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(command),
       });
+      // Hosts ignore their own realtime broadcasts, so apply subtitle metadata
+      // from command responses (including clearing on setVideo).
+      if (action === 'setVideo' || action === 'setSubtitle') {
+        const subtitleUrl = typeof response?.subtitleUrl === 'string' ? response.subtitleUrl : '';
+        subtitleInput.value = subtitleUrl;
+        await import('./subtitles.js').then(({ applySubtitleUrl }) => applySubtitleUrl(subtitleUrl)).catch(() => {});
+      }
       noteHostNetworkSuccess();
       return true;
     } catch (error) {

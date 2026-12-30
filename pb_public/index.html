@@ -123,11 +123,22 @@
             <p class="url-privacy-note">Guests' browsers will request this link, so the server hosting it can see their IP address.</p>
           </form>
 
+          <form id="subtitle-form" class="url-form subtitle-form" hidden>
+            <label for="subtitle-url">Subtitle URL <span>(optional)</span></label>
+            <div class="url-row">
+              <input id="subtitle-url" name="subtitleUrl" type="url" inputmode="url" autocomplete="url" maxlength="2000"
+                placeholder="https://example.com/subtitles.vtt or .srt">
+              <button id="subtitle-save" type="submit" class="secondary-button">Set subtitles</button>
+            </div>
+            <p class="url-privacy-note">The subtitle server must allow cross-origin access (CORS) so browsers can fetch the file.</p>
+          </form>
+
           <div class="room-watch-layout">
             <section class="player-card" id="player-card" aria-label="Video player">
               <div class="player-main">
                 <div class="video-stage" id="video-stage">
                   <video id="video" controls playsinline preload="metadata"></video>
+                  <div id="subtitle-overlay" class="subtitle-overlay" hidden></div>
                   <button id="fullscreen-button" class="fullscreen-button secondary-button" type="button" aria-label="Enter fullscreen">Fullscreen</button>
                   <button id="chat-fullscreen-open" type="button" class="secondary-button chat-fullscreen-open" aria-label="Open chat">Chat</button>
                   <div id="fullscreen-controls" class="fullscreen-controls">
@@ -152,6 +163,8 @@
                   </div>
                 </div>
                 <p id="status" class="status" role="status" aria-live="polite">Enter a video URL to get started.</p>
+                <p id="subtitle-status" class="subtitle-status" role="status" aria-live="polite" hidden></p>
+                <button id="subtitle-toggle" type="button" class="secondary-button subtitle-toggle" aria-pressed="false" hidden>Subtitles: Off</button>
               </div>
 
               <aside id="chat-panel" class="chat-panel" aria-label="Room chat">

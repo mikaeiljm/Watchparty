@@ -241,6 +241,54 @@ button:disabled { cursor: wait; opacity: .65; }
 video { display: block; width: 100%; aspect-ratio: 16 / 9; background: #050608; }
 .fullscreen-button { position: absolute; right: 12px; bottom: 12px; width: auto; min-height: 44px; padding: 8px 12px; }
 .status { min-height: 24px; margin: 0; padding: 13px 16px; color: #b7bdcd; font-size: 14px; line-height: 1.5; overflow-wrap: anywhere; }
+.subtitle-form { margin-bottom: 16px; }
+.subtitle-status { margin: 0; padding: 0 16px; color: #ffaaa9; font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; }
+.subtitle-status:not(.error) { color: #b7bdcd; }
+.subtitle-status[hidden] { display: none !important; }
+.subtitle-toggle { align-self: flex-start; margin: 0 16px 12px; min-height: 40px; }
+.subtitle-toggle[hidden] { display: none !important; }
+
+/* Subtitle cue overlay: rendered from TextTrack cues as plain text. */
+.subtitle-overlay {
+  position: absolute;
+  left: 50%;
+  bottom: 56px;
+  transform: translateX(-50%);
+  z-index: 2;
+  width: min(92%, 860px);
+  max-height: 30%;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  pointer-events: none;
+  text-align: center;
+  color: #fff;
+  font-size: clamp(18px, 2.4vw, 26px);
+  font-weight: 600;
+  line-height: 1.35;
+}
+.subtitle-overlay[hidden] { display: none !important; }
+.subtitle-cue {
+  max-width: 100%;
+  padding: 2px 8px;
+  border-radius: 4px;
+  background: rgba(0, 0, 0, 0.68);
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+  unicode-bidi: plaintext;
+  text-shadow: -1.5px -1.5px 0 #000, 1.5px -1.5px 0 #000, -1.5px 1.5px 0 #000, 1.5px 1.5px 0 #000, 0 2px 6px #000;
+}
+@media (max-width: 700px) {
+  .subtitle-overlay { font-size: clamp(20px, 5vw, 28px); bottom: 52px; width: min(94%, 100%); }
+}
+.player-card:fullscreen .subtitle-toggle,
+.player-card:fullscreen .subtitle-status { display: none !important; }
+.player-card:fullscreen .subtitle-overlay {
+  bottom: max(56px, calc(env(safe-area-inset-bottom) + 52px));
+  max-height: 24%;
+}
 
 .room-info-card .card-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
 .room-share { margin-top: 16px; }
